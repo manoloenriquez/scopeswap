@@ -147,6 +147,45 @@ test("two tabs editing one proposal do not overwrite each other", async ({ page,
   await expect(page.getByTestId("save-state")).toHaveText("Saved");
   await other.getByLabel("Cover introduction").fill("Written in the second tab");
   await expect(other.getByText("changed in another tab")).toBeVisible();
+  // Unsaved work is never dropped quietly.
+  await other.getByRole("link", { name: "Settings" }).click();
+  const leaving = other.getByRole("dialog", { name: "Leave without saving?" });
+  await leaving.getByRole("button", { name: "Keep editing" }).click();
+  await expect(other.getByLabel("Cover introduction")).toHaveValue("Written in the second tab");
+  await other.getByRole("link", { name: "Settings" }).click();
+  await leaving.getByRole("button", { name: "Leave without saving" }).click();
+  await expect(other).toHaveURL(/\/settings$/);
   await page.reload();
   await expect(page.getByLabel("Cover introduction")).toHaveValue("Written in the first tab");
+});
+
+test("following a link mid-sentence saves first", async ({ page }) => {
+  await createDraft(page, "Quick exit");
+  const editor = page.url();
+  await page.getByLabel("Cover introduction").fill("Typed just before leaving");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.goto(editor);
+  await expect(page.getByLabel("Cover introduction")).toHaveValue("Typed just before leaving");
+});
+
+test("changes the studio had not published survive an acceptance", async ({ page, context }) => {
+  const { path, id } = await publishProposal(page, "Kept changes");
+  await page.goto(`/proposals/${id}/edit`);
+  await page.getByLabel("Cover introduction").fill("An idea for phase two");
+  await expect(page.getByTestId("save-state")).toHaveText("Saved");
+
+  const client = await context.newPage();
+  await client.goto(path);
+  await client.getByRole("button", { name: "Review and accept" }).first().click();
+  await client.getByLabel("Your full name").fill("Rosa Bayani");
+  await client.getByRole("checkbox", { name: /I accept/ }).check();
+  await client.getByRole("button", { name: "Accept proposal" }).click();
+  await expect(client.getByText("The project is confirmed")).toBeVisible();
+  await expect(client.getByText("An idea for phase two")).toHaveCount(0);
+
+  await page.goto(`/proposals/${id}`);
+  await expect(page.getByRole("heading", { name: "You had unpublished changes" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue those changes" }).click();
+  await expect(page.getByLabel("Cover introduction")).toHaveValue("An idea for phase two");
 });

@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProposalContent } from "@/domain/schema";
+import { todayIn } from "@/domain/timeline";
 import { DEMO_SETTINGS, demoToken, resetDemo } from "@/server/demo/seed";
 import { ClientService, WorkspaceService } from "@/server/services";
+import { snapshotFor } from "@/server/views";
 import { SqliteRepository } from "@/server/sqlite/repository";
 import { content, item } from "./fixtures";
 
@@ -38,7 +40,16 @@ async function published(over: Partial<ProposalContent> = {}) {
   const p = await repo.createProposal({ content: sample(over) });
   const result = await desk.publish(p.id, p.revision);
   if (!result.ok) throw new Error(JSON.stringify(result));
-  return { id: p.id, token: p.shareToken, versionId: result.version.id, revision: "revision" in result ? result.revision : 0 };
+  return {
+    id: p.id,
+    token: p.shareToken,
+    versionId: result.version.id,
+    revision: result.revision,
+    // Read when spread, so it is today unless a test says the page is older.
+    get quotedOn() {
+      return todayIn(DEMO_SETTINGS.timezone, now);
+    },
+  };
 }
 const raw = <T,>(work: (db: DatabaseSync) => T) => {
   const db = new DatabaseSync(path);
@@ -103,7 +114,7 @@ describe("accepting", () => {
     await desk.publish(p.id, p.revision + 1);
     expect(await client.accept({ ...p, ids: ["a"], clientName: "Ana" })).toEqual({ ok: false, reason: "stale" });
     expect(await client.decline({ ...p, clientName: "Ana", reason: "" })).toEqual({ ok: false, reason: "stale" });
-    expect(await client.isCurrent(p.token, p.versionId, "viewed")).toBe(false);
+    expect(await client.isCurrent(p.token, p.versionId, "viewed", p.quotedOn)).toBe(false);
     expect((await desk.detail(p.id))!.status).toBe("published");
   });
 
@@ -127,6 +138,42 @@ describe("accepting", () => {
     now = new Date("2027-01-20T16:01:00Z"); // 00:01 the next day
     expect((await client.open(p.token))?.status).toBe("expired");
     expect(await client.accept({ ...p, ids: ["a"], clientName: "Ana" })).toEqual({ ok: false, reason: "expired" });
+  });
+
+  it("asks the client to look again when the dates have moved since they opened the page", async () => {
+    const p = await published({ startOn: null });
+    const { quotedOn } = p;
+    now = new Date("2027-01-12T04:00:00Z"); // Tuesday. The page was opened on Sunday and quoted a Monday start.
+    const old = { ...p, ids: ["a"], clientName: "Ana", quotedOn };
+    expect(await client.accept(old)).toEqual({ ok: false, reason: "rescheduled" });
+    expect(await client.sendConfiguration({ ...old, message: "" })).toEqual({ ok: false, reason: "rescheduled" });
+    expect(await client.isCurrent(p.token, p.versionId, "published", quotedOn)).toBe(false);
+    expect((await client.accept({ ...old, quotedOn: p.quotedOn })).ok).toBe(true);
+  });
+
+  it("does not bother the client when the date passed but the schedule did not move", async () => {
+    const p = await published({ startOn: "2027-03-01" });
+    const { quotedOn } = p;
+    now = new Date("2027-01-12T04:00:00Z");
+    expect(await client.isCurrent(p.token, p.versionId, "published", quotedOn)).toBe(true);
+    expect((await client.accept({ ...p, ids: ["a"], clientName: "Ana", quotedOn })).ok).toBe(true);
+  });
+
+  it("keeps the studio's unpublished changes, out of the client's sight", async () => {
+    const p = await published();
+    await desk.saveDraft(p.id, sample({ title: "Phase two", internalNotes: "Ask about retainers" }), p.revision);
+    await client.accept({ ...p, ids: ["a"], clientName: "Ana" });
+
+    const detail = (await desk.detail(p.id))!;
+    expect(detail).toMatchObject({ locked: true, proposal: { draftDirty: true, draft: { title: "Phase two", internalNotes: "Ask about retainers" } } });
+    expect((await desk.dashboard()).rows.find((r) => r.id === p.id)!.title).toBe("Test project");
+    expect((await client.open(p.token))!.content.title).toBe("Test project");
+    expect(await desk.saveDraft(p.id, sample(), detail.proposal.revision)).toEqual({ ok: false, reason: "locked" });
+
+    expect((await desk.openRevision(p.id, { keepDraft: true })).ok).toBe(true);
+    const reopened = (await desk.detail(p.id))!;
+    expect(reopened).toMatchObject({ locked: false, proposal: { draft: { title: "Phase two" } } });
+    expect((await client.open(p.token))!.acceptance?.clientName).toBe("Ana");
   });
 
   it("cannot be edited or deleted afterwards", async () => {
@@ -201,7 +248,7 @@ describe("public access", () => {
   it("cannot use one proposal's link to act on another", async () => {
     const mine = await published();
     const theirs = await published();
-    expect(await client.accept({ token: mine.token, versionId: theirs.versionId, ids: ["a"], clientName: "Ana" })).toEqual({ ok: false, reason: "not_found" });
+    expect(await client.accept({ ...mine, versionId: theirs.versionId, ids: ["a"], clientName: "Ana" })).toEqual({ ok: false, reason: "not_found" });
   });
 
   it("gives every proposal a long random link", async () => {
@@ -255,14 +302,40 @@ describe("views, metrics and storage", () => {
   });
 });
 
+describe("printing", () => {
+  it("prints an empty selection as empty, and falls back only when none was named", async () => {
+    const p = await published({ deliverables: [item("a", { suggested: true, priceMinor: 500_00 })] });
+    const page = (await client.open(p.token))!;
+    expect(snapshotFor(page, [])).toMatchObject({ selectedIds: [], totalMinor: 0 });
+    expect(snapshotFor(page, null).totalMinor).toBe(500_00);
+    expect(snapshotFor(page, ["made-up"]).totalMinor).toBe(500_00);
+  });
+});
+
 describe("sample data", () => {
+  it("stops being public once the owner replaces its link or publishes over it", async () => {
+    now = new Date();
+    const flagship = async () => (await repo.getProposalByToken((await demoToken(repo, true))!))!;
+    await resetDemo(repo);
+    expect(await demoToken(repo, false)).toBe((await flagship()).shareToken);
+    await desk.replaceShareToken((await flagship()).id);
+    expect(await demoToken(repo, false)).toBeNull();
+    expect(await demoToken(repo, true)).not.toBeNull();
+
+    await resetDemo(repo);
+    const p = await flagship();
+    await desk.saveDraft(p.id, { ...p.draft, title: "A real client's project" }, p.revision);
+    expect((await desk.publish(p.id, p.revision + 1)).ok).toBe(true);
+    expect(await demoToken(repo, false)).toBeNull();
+  });
+
   it("covers every status, passes every rule, and resets without touching your work", async () => {
     now = new Date();
     const mine = await published({ expiresOn: null });
     await resetDemo(repo);
     const first = await desk.dashboard();
     expect(new Set(first.rows.map((r) => r.status))).toEqual(new Set(["draft", "published", "viewed", "accepted", "declined", "expired"]));
-    const token = (await demoToken(repo))!;
+    const token = (await demoToken(repo, false))!;
     const flagship = (await client.open(token))!;
     expect(flagship.content.deliverables.length).toBeGreaterThanOrEqual(15);
     expect(flagship.content.currency).toBe("PHP");

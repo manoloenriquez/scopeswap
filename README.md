@@ -21,7 +21,7 @@ Open **http://127.0.0.1:4400**. The first visit creates a local database with se
 | `/demo` | The sample proposal as a client sees it: 24 deliverables, in pesos |
 | `/settings` | Studio profile, brand, defaults, and **Reset samples** |
 
-Reset restores only the samples. Your own proposals and settings stay.
+Reset restores only the samples. Your own proposals and settings stay. If you publish over the sample or replace its link, `/demo` keeps working for you but not for visitors, until a reset.
 
 ## Try the main idea
 

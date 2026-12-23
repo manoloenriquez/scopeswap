@@ -18,7 +18,7 @@ export default async function PrintPage({ params, searchParams }: Props) {
   const proposal = await (await openClientDesk()).open((await params).token);
   if (!proposal) notFound();
   const { items } = await searchParams;
-  const snapshot = proposal.acceptance?.snapshot ?? snapshotFor(proposal, typeof items === "string" ? items.split(",") : []);
+  const snapshot = proposal.acceptance?.snapshot ?? snapshotFor(proposal, typeof items === "string" ? items.split(",").filter(Boolean) : null);
   return (
     <main style={accentStyle(proposal.studio.accentColor)} className="mx-auto max-w-3xl px-5 py-8 sm:px-10 print:max-w-none print:p-0">
       <PrintBar />

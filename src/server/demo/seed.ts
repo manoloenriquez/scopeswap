@@ -119,15 +119,18 @@ class Story {
     await this.client.recordView(token, versionId);
   }
   async accept(clientName: string, toggles: string[]) {
-    must(await this.client.accept({ ...(await this.link()), ids: this.pick(toggles), clientName }));
+    must(await this.client.accept({ ...(await this.link()), quotedOn: this.today(), ids: this.pick(toggles), clientName }));
   }
   async decline(clientName: string, reason: string) {
     must(await this.client.decline({ ...(await this.link()), clientName, reason }));
   }
   async send(clientName: string, add: string[], message: string, also: string[] = []) {
-    must(await this.client.sendConfiguration({ ...(await this.link()), ids: this.pick([...add, ...also]), clientName, message }));
+    must(await this.client.sendConfiguration({ ...(await this.link()), quotedOn: this.today(), ids: this.pick([...add, ...also]), clientName, message }));
   }
 
+  private today() {
+    return todayIn(DEMO_SETTINGS.timezone, new Date(this.time));
+  }
   private async link() {
     const p = (await this.repo.getProposal(this.id))!;
     return { token: p.shareToken, versionId: p.currentVersionId! };
@@ -146,9 +149,17 @@ function must(result: { ok: boolean }) {
   if (!result.ok) throw new Error(`Sample data step failed: ${JSON.stringify(result)}`);
 }
 
-/** The link behind /demo. Null if the sample proposal was deleted. */
-export async function demoToken(repo: SqliteRepository): Promise<string | null> {
-  const proposals = await repo.listProposals();
-  const flagship = proposals.find((p) => p.isDemo && !p.archivedAt && p.currentVersionId && p.draft.deliverables.some((d) => d.id === demo.FLAGSHIP_ITEM));
-  return flagship?.shareToken ?? null;
+/**
+ * The link behind /demo, or null if there is none to show. /demo is public, but samples can
+ * be edited like any proposal. So visitors only get a sample still showing its original
+ * version on its original link. The owner gets it in any state.
+ */
+export async function demoToken(repo: SqliteRepository, isOwner: boolean): Promise<string | null> {
+  for (const p of await repo.listProposals()) {
+    if (!p.isDemo || p.archivedAt || !p.currentVersionId) continue;
+    const version = await repo.getVersion(p.currentVersionId);
+    if (!version?.content.deliverables.some((d) => d.id === demo.FLAGSHIP_ITEM)) continue;
+    if (isOwner || (version.number === 1 && !repo.linkWasReplaced(p.id))) return p.shareToken;
+  }
+  return null;
 }

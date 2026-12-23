@@ -26,7 +26,7 @@ export default async function OwnerPrintPage({ params }: Props) {
   return (
     <main style={accentStyle(proposal.studio.accentColor)} className="mx-auto max-w-3xl px-5 py-8 sm:px-10 print:max-w-none print:p-0">
       <PrintBar />
-      <ProposalDocument studio={proposal.studio} content={proposal.content} snapshot={proposal.acceptance?.snapshot ?? snapshotFor(proposal, [])} versionNumber={proposal.versionNumber} acceptance={proposal.acceptance} />
+      <ProposalDocument studio={proposal.studio} content={proposal.content} snapshot={proposal.acceptance?.snapshot ?? snapshotFor(proposal, null)} versionNumber={proposal.versionNumber} acceptance={proposal.acceptance} />
     </main>
   );
 }

@@ -68,8 +68,8 @@ export async function saveDraftAction(proposalId: string, content: ProposalConte
   const result = await workspace.saveDraft(id.parse(proposalId), parsed.data, z.number().int().parse(revision));
   if (result.ok) return { ok: true, revision: result.revision };
   const message = {
-    conflict: "This proposal was changed in another tab. Reload to continue from the latest version.",
-    locked: "The client accepted this proposal while you were editing. Reload to see it.",
+    conflict: "This proposal was changed in another tab, so your edits here can't be saved.",
+    locked: "The client accepted this proposal while you were editing. Changes saved before that are kept.",
     not_found: "This proposal no longer exists.",
   }[result.reason];
   return { ok: false, reason: result.reason, message };
@@ -93,7 +93,7 @@ export async function publishAction(proposalId: string, revision: number): Promi
   return { ok: false, message };
 }
 
-const sourceSchema = z.object({ versionId: id.optional(), configurationId: id.optional() });
+const sourceSchema = z.object({ versionId: id.optional(), configurationId: id.optional(), keepDraft: z.boolean().optional() });
 export async function openRevisionAction(proposalId: string, from: z.input<typeof sourceSchema>): Promise<Failure | { ok: true }> {
   const workspace = await openWorkspace();
   const result = await workspace.openRevision(id.parse(proposalId), sourceSchema.parse(from));

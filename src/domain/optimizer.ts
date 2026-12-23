@@ -1,7 +1,7 @@
 import { closure, dependents } from "./graph";
 import { maxSubtotalWithin, priceSelection, type Price } from "./pricing";
 import type { Deliverable, Impact, Scope } from "./schema";
-import { canonical, cheapestCompletion, findConflict, lockedIds, modelOf } from "./selection";
+import { canonical, completeSelection, findConflict, lockedIds, modelOf } from "./selection";
 
 /**
  * Budget optimizer.
@@ -48,12 +48,14 @@ export interface Plan {
 
 export type BudgetResult =
   | { status: "ok"; plans: Plan[] }
-  | { status: "impossible"; minimumMinor: number; shortfallMinor: number; minimumIds: string[] }
+  /** `exact` is false if the minimum is only the smallest version found, not proven smallest. */
+  | { status: "impossible"; minimumMinor: number; shortfallMinor: number; minimumIds: string[]; exact: boolean }
   | { status: "invalid" };
 
 export function planForBudget(scope: Scope, budgetMinor: number): BudgetResult {
-  const essential = cheapestCompletion(scope, lockedIds(scope));
-  if (!essential) return { status: "invalid" };
+  const smallest = completeSelection(scope, lockedIds(scope));
+  if (smallest.status !== "found") return { status: "invalid" };
+  const essential = smallest.ids;
 
   const minimum = priceSelection(scope, essential).totalMinor;
   if (minimum > budgetMinor) {
@@ -62,6 +64,7 @@ export function planForBudget(scope: Scope, budgetMinor: number): BudgetResult {
       minimumMinor: minimum,
       shortfallMinor: minimum - budgetMinor,
       minimumIds: canonical(scope, essential),
+      exact: smallest.exact,
     };
   }
 
@@ -71,7 +74,7 @@ export function planForBudget(scope: Scope, budgetMinor: number): BudgetResult {
   const maximum = maximizeValue(scope, essential, budgetMinor, () => true);
 
   const drafts: { key: PlanKey; ids: Set<string>; cap: number; exact: boolean }[] = [
-    { key: "essential", ids: essential, cap: budgetMinor, exact: true },
+    { key: "essential", ids: essential, cap: budgetMinor, exact: smallest.exact },
     { key: "recommended", ...recommended, cap: recommendedCap },
     { key: "maximum", ...maximum, cap: budgetMinor },
   ];

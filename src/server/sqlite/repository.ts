@@ -186,6 +186,11 @@ export class SqliteRepository implements Repository {
     });
   }
 
+  /** Whether the owner ever withdrew a link to this proposal. */
+  linkWasReplaced(id: string): boolean {
+    return this.one("SELECT 1 AS x FROM activity WHERE proposal_id = ? AND type = 'link_replaced' LIMIT 1", id) !== undefined;
+  }
+
   async publish(id: string, expectedRevision: number, frozen: PublishInput): Promise<PublishResult> {
     return this.atomic(() => {
       const row = this.one("SELECT * FROM proposals WHERE id = ?", id);
@@ -247,12 +252,8 @@ export class SqliteRepository implements Repository {
         "INSERT INTO acceptances (id, proposal_id, version_id, client_name, snapshot, accepted_at) VALUES (?, ?, ?, ?, ?, ?)",
         id, gate.id, input.versionId, input.clientName, JSON.stringify(input.snapshot), at,
       );
-      // An unpublished draft is discarded: what was accepted becomes the draft again.
-      this.run(
-        `UPDATE proposals SET status = 'accepted', revision_open = 0, draft_dirty = 0, revision = revision + 1, updated_at = ?,
-         draft = (SELECT content FROM proposal_versions WHERE id = ?) WHERE id = ?`,
-        at, input.versionId, gate.id,
-      );
+      // An unpublished draft is kept but locked. The studio can pick it up again in a new revision.
+      this.run("UPDATE proposals SET status = 'accepted', revision_open = 0, revision = revision + 1, updated_at = ? WHERE id = ?", at, gate.id);
       this.log(gate.id, "accepted", `${input.clientName} accepted version ${this.versionNumber(input.versionId)}`);
       return { ok: true, id, at };
     });

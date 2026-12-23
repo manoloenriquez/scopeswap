@@ -69,7 +69,7 @@ describe("budget optimizer", () => {
   });
 
   it("reports the shortfall when the budget is impossible", () => {
-    expect(planForBudget(site, 599)).toEqual({ status: "impossible", minimumMinor: 600, shortfallMinor: 1, minimumIds: ["design", "simple"] });
+    expect(planForBudget(site, 599)).toEqual({ status: "impossible", minimumMinor: 600, shortfallMinor: 1, minimumIds: ["design", "simple"], exact: true });
     expect(planForBudget(site, 0).status).toBe("impossible");
     expect(planForBudget(site, 600).status).toBe("ok");
   });
@@ -116,6 +116,23 @@ describe("budget optimizer", () => {
     }
     expect(compared).toBeGreaterThan(60);
     expect(impossible).toBeGreaterThan(10);
+  });
+
+  it("finds the affordable option even when it hides behind a tempting free one", () => {
+    // Found in review: the free item needs a costly prerequisite, and nine more groups follow.
+    const groups = Array.from({ length: 10 }, (_, i) => group(`g${i}`, "exactly_one"));
+    const c = content({
+      choiceGroups: groups,
+      deliverables: [
+        item("costly", { priceMinor: 100 }),
+        item("free", { choiceGroupId: "g0", priceMinor: 0, dependsOn: ["costly"] }),
+        item("plain", { choiceGroupId: "g0", priceMinor: 1 }),
+        ...groups.slice(1).flatMap((g) => [0, 1, 2, 3].map((n) => item(`${g.id}-${n}`, { choiceGroupId: g.id, priceMinor: 1 }))),
+      ],
+    });
+    const result = planForBudget(c, 10);
+    expect(result.status === "ok" && result.plans[0]).toMatchObject({ exact: true, price: { totalMinor: 10 } });
+    expect(planForBudget(c, 9)).toMatchObject({ status: "impossible", minimumMinor: 10, exact: true });
   });
 
   it("is deterministic and quick at the largest size allowed", () => {

@@ -10,13 +10,13 @@ import { Menu, MenuDivider, MenuItem } from "../ui/menu";
 import { useToast } from "../ui/toast";
 import { useProposalActions } from "./use-proposal-actions";
 
-export function ProposalHeaderActions({ id, title, locked, archived, canDelete }: { id: string; title: string; locked: boolean; archived: boolean; canDelete: boolean }) {
+export function ProposalHeaderActions({ id, title, locked, dirty, archived, canDelete }: { id: string; title: string; locked: boolean; dirty: boolean; archived: boolean; canDelete: boolean }) {
   const actions = useProposalActions();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Link href={`/proposals/${id}/preview`} className={buttonClass()}><Eye /> Preview</Link>
       {locked ? (
-        <ReviseButton id={id} from={{}} dirty={false} variant="primary"><FilePlus2 /> New revision</ReviseButton>
+        <ReviseButton id={id} from={{}} dirty={dirty} variant="primary"><FilePlus2 /> New revision</ReviseButton>
       ) : (
         <Link href={`/proposals/${id}/edit`} className={buttonClass("primary")}><Pencil /> Edit</Link>
       )}
@@ -33,7 +33,7 @@ export function ProposalHeaderActions({ id, title, locked, archived, canDelete }
 }
 
 /** Opens a new draft from a version or a client's configuration. Asks first if a draft would be lost. */
-export function ReviseButton({ id, from, dirty, quiet, variant, className, children }: { id: string; from: { versionId?: string; configurationId?: string }; dirty: boolean; quiet?: boolean; variant?: "primary"; className?: string; children: ReactNode }) {
+export function ReviseButton({ id, from, dirty, quiet, variant, className, children }: { id: string; from: { versionId?: string; configurationId?: string; keepDraft?: boolean }; dirty: boolean; quiet?: boolean; variant?: "primary"; className?: string; children: ReactNode }) {
   const [asking, setAsking] = useState(false);
   const [pending, start] = useTransition();
   const toast = useToast();

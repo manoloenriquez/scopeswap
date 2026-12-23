@@ -1,6 +1,6 @@
 import { closure, findCycle } from "./graph";
 import type { ProposalContent } from "./schema";
-import { cheapestCompletion, findConflict, lockedIds, modelOf } from "./selection";
+import { completeSelection, findConflict, lockedIds, modelOf } from "./selection";
 
 export type BuilderSection = "basics" | "scope" | "pricing" | "payments" | "terms";
 
@@ -73,11 +73,16 @@ function checkScope(content: ProposalContent, error: Report, warn: Report) {
   const locked = lockedIds(content);
   const clash = findConflict(content, locked);
   if (clash) return error("scope", `Items that are always included need both ${name(clash[0])} and ${name(clash[1])}, but only one can be chosen.`, clash[0]);
-  if (!cheapestCompletion(content, locked)) return error("scope", "No valid combination exists. Review the choice groups and dependencies.");
+  const tooComplex = "The choice groups and dependencies have too many combinations to check. Remove some links between them.";
+  const smallest = completeSelection(content, locked).status;
+  if (smallest === "none") return error("scope", "No valid combination exists. Review the choice groups and dependencies.");
+  if (smallest === "unknown") return error("scope", tooComplex);
 
   for (const item of content.deliverables) {
     if (item.required) continue;
-    if (!cheapestCompletion(content, new Set([...locked, ...closure(byId, [item.id])]))) {
+    const { status } = completeSelection(content, new Set([...locked, ...closure(byId, [item.id])]));
+    if (status === "unknown") return error("scope", tooComplex, item.id);
+    if (status === "none") {
       error("scope", `${name(item.id)} can never be selected, because what it needs conflicts with the rest of the project.`, item.id);
     }
   }

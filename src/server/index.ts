@@ -49,5 +49,5 @@ export async function resetDemoData(): Promise<void> {
 }
 
 export async function currentDemoToken(): Promise<string | null> {
-  return demoToken(await repository());
+  return demoToken(await repository(), (await workspaceAccess()) === "open");
 }

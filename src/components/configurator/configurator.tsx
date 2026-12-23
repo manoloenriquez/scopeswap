@@ -57,11 +57,11 @@ function Page({ proposal, token, restore }: { proposal: PublicProposal; token: s
     if (!restore || !token) return;
     const check = () => {
       if (document.visibilityState !== "visible") return;
-      isCurrentAction(token, proposal.versionId, status).then((ok) => setOutdated(!ok), () => {});
+      isCurrentAction(token, proposal.versionId, status, proposal.today).then((ok) => setOutdated(!ok), () => {});
     };
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
-  }, [restore, token, proposal.versionId, status]);
+  }, [restore, token, proposal.versionId, proposal.today, status]);
 
   const decide = (kind: Decision, message = "") => {
     setReviewing(false);

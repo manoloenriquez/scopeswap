@@ -79,45 +79,119 @@ export function findConflict(scope: Scope, ids: Iterable<string>): [string, stri
   return null;
 }
 
+export type Completion =
+  /** `exact` is false if the search ran out of steps, so something cheaper may exist. */
+  | { status: "found"; ids: Set<string>; exact: boolean }
+  /** Proven: no valid selection contains `base`. */
+  | { status: "none" }
+  /** The search ran out of steps before finding a valid selection or ruling one out. */
+  | { status: "unknown" };
+
+const COMPLETION_STEPS = 20_000;
+
 /**
- * The cheapest valid selection containing `base` and nothing in `excluded`, or null.
- * Searches the options of each unfilled "exactly one" group, cutting branches that
- * already cost more than the best found.
+ * The cheapest valid selection containing `base` and nothing in `excluded`.
+ *
+ * Branches on the options of each unfilled "exactly one" group, most constrained group
+ * first, so a group that cannot be filled ends a branch at once. A branch is also cut when
+ * its cost plus a lower bound for the groups still open cannot beat the best found. For
+ * that bound, an item several groups could bring in is charged to each only in part.
  */
-export function cheapestCompletion(
+export function completeSelection(
   scope: Scope,
   base: Iterable<string>,
   excluded: ReadonlySet<string> = new Set(),
-): Set<string> | null {
+): Completion {
   const { byId, members } = modelOf(scope);
-  const mustFill = scope.choiceGroups.filter((g) => g.mode === "exactly_one");
   const start = closure(byId, base);
-  let best: { ids: Set<string>; cost: number } | null = null;
-  let nodes = 0;
+  for (const id of start) if (excluded.has(id)) return { status: "none" };
+  if (findConflict(scope, start)) return { status: "none" };
 
-  const costOf = (ids: Set<string>) => {
-    let cost = 0;
-    for (const id of ids) cost += byId.get(id)!.priceMinor;
-    return cost;
-  };
+  const items = scope.deliverables;
+  const position = new Map(items.map((d, i) => [d.id, i]));
+  const groupAt = new Map(scope.choiceGroups.map((g, i) => [g.id, i]));
+  const groupOf = items.map((d) => (d.choiceGroupId ? (groupAt.get(d.choiceGroupId) ?? -1) : -1));
+  const mustFill = scope.choiceGroups.flatMap((g, at) => {
+    if (g.mode !== "exactly_one") return [];
+    const options = members.get(g.id)!
+      .map((m) => closure(byId, [m.id]))
+      .filter((needs) => ![...needs].some((id) => excluded.has(id)) && !findConflict(scope, needs))
+      .map((needs) => [...needs].map((id) => position.get(id)!));
+    return [{ at, options }];
+  });
+  const sharers = items.map((_, i) => mustFill.filter((g) => g.options.some((needs) => needs.includes(i))).length);
 
-  const visit = (ids: Set<string>) => {
-    if (best && nodes++ > 100_000) return;
-    for (const id of ids) if (excluded.has(id)) return;
-    if (findConflict(scope, ids)) return;
-    const cost = costOf(ids);
-    if (best && cost >= best.cost) return;
-    const open = mustFill.find((g) => !members.get(g.id)!.some((m) => ids.has(m.id)));
+  let best: { state: Uint8Array; cost: number } | null = null;
+  let steps = 0;
+
+  const visit = (state: Uint8Array, filled: Uint8Array, cost: number) => {
+    if (++steps > COMPLETION_STEPS) return;
+    let open: { needs: number[]; adds: number }[] | null = null;
+    let bound = 0;
+    for (const group of mustFill) {
+      if (filled[group.at]) continue;
+      const viable: { needs: number[]; adds: number }[] = [];
+      let least = Infinity;
+      for (const needs of group.options) {
+        let adds = 0;
+        let share = 0;
+        let fits = true;
+        for (const i of needs) {
+          if (state[i]) continue;
+          if (groupOf[i]! >= 0 && filled[groupOf[i]!]) {
+            fits = false;
+            break;
+          }
+          adds += items[i]!.priceMinor;
+          share += items[i]!.priceMinor / sharers[i]!;
+        }
+        if (!fits) continue;
+        viable.push({ needs, adds });
+        least = Math.min(least, share);
+      }
+      if (viable.length === 0) return;
+      bound += least;
+      if (!open || viable.length < open.length) open = viable;
+    }
+    // Prices are whole numbers. The tolerance keeps fractional shares from cutting a tie-breaker.
+    if (best && cost + Math.ceil(bound - 1e-6) >= best.cost) return;
     if (!open) {
-      best = { ids, cost };
+      best = { state, cost };
       return;
     }
-    const options = [...members.get(open.id)!].sort((a, b) => a.priceMinor - b.priceMinor);
-    for (const option of options) visit(new Set([...ids, ...closure(byId, [option.id])]));
+    for (const { needs, adds } of open.sort((a, b) => a.adds - b.adds)) {
+      if (steps > COMPLETION_STEPS) return;
+      const nextState = state.slice();
+      const nextFilled = filled.slice();
+      for (const i of needs) {
+        nextState[i] = 1;
+        if (groupOf[i]! >= 0) nextFilled[groupOf[i]!] = 1;
+      }
+      visit(nextState, nextFilled, cost + adds);
+    }
   };
 
-  visit(start);
-  return (best as { ids: Set<string>; cost: number } | null)?.ids ?? null;
+  const state = new Uint8Array(items.length);
+  const filled = new Uint8Array(scope.choiceGroups.length);
+  let cost = 0;
+  for (const id of start) {
+    const i = position.get(id)!;
+    state[i] = 1;
+    cost += items[i]!.priceMinor;
+    if (groupOf[i]! >= 0) filled[groupOf[i]!] = 1;
+  }
+  visit(state, filled, cost);
+
+  const found = best as { state: Uint8Array; cost: number } | null;
+  const exact = steps <= COMPLETION_STEPS;
+  if (!found) return { status: exact ? "none" : "unknown" };
+  return { status: "found", ids: new Set(items.filter((_, i) => found.state[i]).map((d) => d.id)), exact };
+}
+
+/** The ids alone, for callers that only need some valid selection. */
+export function cheapestCompletion(scope: Scope, base: Iterable<string>, excluded?: ReadonlySet<string>): Set<string> | null {
+  const result = completeSelection(scope, base, excluded);
+  return result.status === "found" ? result.ids : null;
 }
 
 /** Required items, plus the studio's suggestions that fit together, plus any forced choice. */

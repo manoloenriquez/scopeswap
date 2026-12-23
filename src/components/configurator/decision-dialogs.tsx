@@ -49,10 +49,10 @@ export function DecisionDialog({
     start(async () => {
       const result = await attempt<ActionResult>(() =>
         kind === "accept"
-          ? acceptAction({ ...base, ids: c.selection.ids, confirmed: true })
+          ? acceptAction({ ...base, ids: c.selection.ids, quotedOn: proposal.today, confirmed: true })
           : kind === "decline"
             ? declineAction({ ...base, reason: message })
-            : sendConfigurationAction({ ...base, ids: c.selection.ids, message }),
+            : sendConfigurationAction({ ...base, ids: c.selection.ids, quotedOn: proposal.today, message }),
       );
       if (!result.ok) return setError({ text: result.message, stale: "stale" in result && Boolean(result.stale) });
       onClose();

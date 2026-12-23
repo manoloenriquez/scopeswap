@@ -2,7 +2,7 @@ import { priceSelection } from "@/domain/pricing";
 import { checkPublishable, type PublishIssue } from "@/domain/publish-checks";
 import type { Currency, ProposalContent, Settings, Status, Studio } from "@/domain/schema";
 import { canonical, suggestedSelection, validateSelection } from "@/domain/selection";
-import { addDays, todayIn } from "@/domain/timeline";
+import { addDays, scheduleSelection, todayIn } from "@/domain/timeline";
 import type { ActivityRecord, AcceptanceRecord, ConfigurationRecord, ProposalRecord, VersionRecord } from "./records";
 import type { DecisionFailure, Repository, SaveResult } from "./repository";
 import { buildSnapshot, effectiveStatus, toPublicProposal, type PublicProposal } from "./views";
@@ -68,7 +68,10 @@ const totals = (content: ProposalContent) => ({
   fullTotalMinor: largestTotal(content),
 });
 
-/** The price with every compatible option on: the dearest option of each choice group, everything else once. */
+/**
+ * An upper bound on the price, shown as "up to": everything outside choice groups plus the
+ * dearest option of each group. Dependencies between rival options can put it out of reach.
+ */
 function largestTotal(content: ProposalContent): number {
   const groups = new Set(content.choiceGroups.map((g) => g.id));
   const dearest = new Map<string, { id: string; priceMinor: number }>();
@@ -79,6 +82,9 @@ function largestTotal(content: ProposalContent): number {
   }
   return priceSelection(content, [...ids, ...[...dearest.values()].map((d) => d.id)]).totalMinor;
 }
+
+/** Accepted, with no revision under way. Any draft that differs from the version is kept but frozen. */
+const isLocked = (p: ProposalRecord) => p.status === "accepted" && !p.revisionOpen;
 
 /** Private operations. Only reachable through `openWorkspace`, which checks access first. */
 export class WorkspaceService {
@@ -113,7 +119,7 @@ export class WorkspaceService {
         const total = version ?? totals(p.draft);
         return {
           id: p.id,
-          title: p.draft.title || content.title,
+          title: (isLocked(p) ? "" : p.draft.title) || content.title,
           client: content.client.company || content.client.name,
           status: effectiveStatus(p, version, version ? todayIn(version.studio.timezone, this.now()) : today),
           archived: p.archivedAt !== null,
@@ -149,7 +155,7 @@ export class WorkspaceService {
     return {
       proposal,
       status: effectiveStatus(proposal, current, current ? todayIn(current.studio.timezone, this.now()) : today),
-      locked: proposal.status === "accepted" && !proposal.revisionOpen,
+      locked: isLocked(proposal),
       current,
       versions,
       acceptances,
@@ -197,13 +203,15 @@ export class WorkspaceService {
     if (!source) return null;
     const settings = await this.settings();
     const today = this.today(settings);
+    const accepted = isLocked(source) && source.currentVersionId ? await this.repo.getVersion(source.currentVersionId) : null;
+    const original = accepted?.content ?? source.draft;
     const content: ProposalContent = {
-      ...source.draft,
-      title: `${source.draft.title} (copy)`.slice(0, 200),
-      expiresOn: source.draft.expiresOn && addDays(today, 30),
-      startOn: source.draft.startOn && source.draft.startOn < today ? null : source.draft.startOn,
+      ...original,
+      title: `${original.title} (copy)`.slice(0, 200),
+      expiresOn: original.expiresOn && addDays(today, 30),
+      startOn: original.startOn && original.startOn < today ? null : original.startOn,
     };
-    return (await this.repo.createProposal({ content, copiedFrom: source.draft.title })).id;
+    return (await this.repo.createProposal({ content, copiedFrom: original.title })).id;
   }
 
   saveDraft(id: string, content: ProposalContent, expectedRevision: number) {
@@ -222,11 +230,13 @@ export class WorkspaceService {
 
   /**
    * Starts a revision from the live version, an older version, or a configuration a client
-   * sent. In the last case the client's choices become the new suggested scope.
+   * sent, whose choices then become the new suggested scope. `keepDraft` instead continues
+   * the changes that were unpublished when the client accepted.
    */
-  async openRevision(id: string, from: { versionId?: string; configurationId?: string }): Promise<SaveResult> {
+  async openRevision(id: string, from: { versionId?: string; configurationId?: string; keepDraft?: boolean }): Promise<SaveResult> {
     const proposal = await this.repo.getProposal(id);
     if (!proposal) return { ok: false, reason: "not_found" };
+    if (from.keepDraft) return this.repo.openRevision(id, proposal.draft, proposal.revision);
     let versionId = from.versionId ?? proposal.currentVersionId;
     let chosen: Set<string> | null = null;
     if (from.configurationId) {
@@ -299,8 +309,12 @@ export function blankProposal(settings: Settings, today: string): ProposalConten
   };
 }
 
-export type ClientFailure = DecisionFailure | "limit" | "invalid_selection";
+export type ClientFailure = DecisionFailure | "limit" | "invalid_selection" | "rescheduled";
 export type ClientResult = { ok: true; at: string } | { ok: false; reason: ClientFailure };
+
+/** Every date in a quote follows from its start, so two quotes with the same start agree. */
+const startOf = (content: Pick<ProposalContent, "deliverables" | "capacityHoursPerWeek" | "bufferPercent" | "startOn">, day: string) =>
+  scheduleSelection(content, [], day).startOn;
 
 /** What someone holding a share link can do. Every method takes the token, never a proposal id. */
 export class ClientService {
@@ -323,10 +337,11 @@ export class ClientService {
     return this.repo.recordView(token, versionId);
   }
 
-  /** Whether the page a client has open still shows the live version and status. */
-  async isCurrent(token: string, versionId: string, status: Status): Promise<boolean> {
+  /** Whether the page a client has open still shows the live version, status and dates. */
+  async isCurrent(token: string, versionId: string, status: Status, quotedOn: string): Promise<boolean> {
     const live = await this.open(token);
     if (!live || live.versionId !== versionId) return false;
+    if (startOf(live.content, quotedOn) !== startOf(live.content, live.today)) return false;
     const open = (s: Status) => s === "published" || s === "viewed";
     return live.status === status || (open(live.status) && open(status));
   }
@@ -334,24 +349,27 @@ export class ClientService {
   /**
    * Takes ids only. Validity, price and dates are recomputed here from the stored version,
    * so a tampered request can choose a different valid scope but never a different price.
+   * `quotedOn` is the date the client's page was working from. If the schedule has moved
+   * since, they are asked to look again instead of agreeing to dates they never saw.
    */
-  private async prepare(token: string, versionId: string, ids: string[]) {
+  private async prepare(token: string, versionId: string, ids: string[], quotedOn: string) {
     const proposal = await this.repo.getProposalByToken(token);
     const version = proposal && (await this.repo.getVersion(versionId));
     if (!proposal || !version || version.proposalId !== proposal.id) return { ok: false as const, reason: "not_found" as const };
     if (validateSelection(version.content, ids).length > 0) return { ok: false as const, reason: "invalid_selection" as const };
     const today = todayIn(version.studio.timezone, this.now());
+    if (startOf(version.content, quotedOn) !== startOf(version.content, today)) return { ok: false as const, reason: "rescheduled" as const };
     return { ok: true as const, today, snapshot: buildSnapshot(version.content, canonical(version.content, ids), today) };
   }
 
-  async accept(input: { token: string; versionId: string; ids: string[]; clientName: string }): Promise<ClientResult> {
-    const ready = await this.prepare(input.token, input.versionId, input.ids);
+  async accept(input: { token: string; versionId: string; ids: string[]; clientName: string; quotedOn: string }): Promise<ClientResult> {
+    const ready = await this.prepare(input.token, input.versionId, input.ids, input.quotedOn);
     if (!ready.ok) return ready;
     return this.repo.accept({ token: input.token, versionId: input.versionId, clientName: input.clientName, today: ready.today, snapshot: ready.snapshot });
   }
 
-  async sendConfiguration(input: { token: string; versionId: string; ids: string[]; clientName: string; message: string }): Promise<ClientResult> {
-    const ready = await this.prepare(input.token, input.versionId, input.ids);
+  async sendConfiguration(input: { token: string; versionId: string; ids: string[]; clientName: string; message: string; quotedOn: string }): Promise<ClientResult> {
+    const ready = await this.prepare(input.token, input.versionId, input.ids, input.quotedOn);
     if (!ready.ok) return ready;
     const { token, versionId, clientName, message } = input;
     return this.repo.addConfiguration({ token, versionId, clientName, message, today: ready.today, snapshot: ready.snapshot });

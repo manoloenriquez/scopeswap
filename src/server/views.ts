@@ -98,9 +98,9 @@ export function toPublicProposal(
   };
 }
 
-/** A printable snapshot of the requested items, or of the suggested scope if they are not a valid set. */
-export function snapshotFor(proposal: PublicProposal, ids: string[]): AcceptanceSnapshot {
+/** A printable snapshot of the requested items, or of the suggested scope if none were named or they do not fit. */
+export function snapshotFor(proposal: PublicProposal, ids: string[] | null): AcceptanceSnapshot {
   const { content, today } = proposal;
-  const valid = ids.length > 0 && validateSelection(content, ids).length === 0;
+  const valid = ids !== null && validateSelection(content, ids).length === 0;
   return buildSnapshot(content, valid ? canonical(content, ids) : suggestedSelection(content).ids, today);
 }

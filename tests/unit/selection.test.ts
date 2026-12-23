@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { describeBlocked, describeChanges } from "@/domain/explain";
 import { closure, findCycle, indexById, wouldCreateCycle } from "@/domain/graph";
 import { checkPublishable } from "@/domain/publish-checks";
-import { cheapestCompletion, suggestedSelection, toggle, validateSelection, type Selection } from "@/domain/selection";
+import { cheapestCompletion, completeSelection, suggestedSelection, toggle, validateSelection, type Selection } from "@/domain/selection";
 import { content, group, item, random, randomScope } from "./fixtures";
 
 const start = (ids: string[], auto: string[] = []): Selection => ({ ids, auto });
@@ -152,6 +152,76 @@ describe("selecting", () => {
       }
     }
     expect(clicks).toBeGreaterThan(500);
+  });
+});
+
+describe("completing a selection", () => {
+  it("matches brute force across several exactly-one groups with shared prerequisites", () => {
+    let found = 0;
+    let none = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const next = random(seed * 17);
+      const groups = [0, 1, 2].map((g) => group(`g${g}`, "exactly_one"));
+      const c = content({
+        choiceGroups: groups,
+        deliverables: Array.from({ length: 11 }, (_, i) =>
+          item(`d${i}`, {
+            priceMinor: Math.floor(next() * 9),
+            choiceGroupId: next() < 0.6 ? `g${Math.floor(next() * 3)}` : null,
+            dependsOn: i > 0 && next() < 0.45 ? [`d${Math.floor(next() * i)}`] : [],
+          }),
+        ),
+      });
+      let cheapest = Infinity;
+      for (let mask = 0; mask < 1 << 11; mask++) {
+        const ids = c.deliverables.filter((_, i) => mask & (1 << i)).map((d) => d.id);
+        if (validateSelection(c, ids).length === 0) cheapest = Math.min(cheapest, c.deliverables.reduce((s, d) => s + (ids.includes(d.id) ? d.priceMinor : 0), 0));
+      }
+      const result = completeSelection(c, []);
+      if (result.status !== "found") {
+        none++;
+        expect([result.status, cheapest], `seed ${seed}`).toEqual(["none", Infinity]);
+        continue;
+      }
+      found++;
+      expect(result.exact).toBe(true);
+      expect(validateSelection(c, c.deliverables.filter((d) => result.ids.has(d.id)).map((d) => d.id)), `seed ${seed}`).toEqual([]);
+      expect(c.deliverables.reduce((s, d) => s + (result.ids.has(d.id) ? d.priceMinor : 0), 0), `seed ${seed}`).toBe(cheapest);
+    }
+    expect(found).toBeGreaterThan(30);
+    expect(none).toBeGreaterThan(5);
+  });
+
+  it("rules out a hopeless group at once, however many choices come before it", () => {
+    const groups = Array.from({ length: 9 }, (_, i) => group(`g${i}`, "exactly_one"));
+    const c = content({
+      choiceGroups: [...groups, group("rival"), group("stuck", "exactly_one")],
+      deliverables: [
+        ...groups.flatMap((g) => Array.from({ length: 8 }, (_, n) => item(`${g.id}-${n}`, { choiceGroupId: g.id }))),
+        item("r1", { choiceGroupId: "rival" }),
+        item("r2", { choiceGroupId: "rival" }),
+        item("s1", { choiceGroupId: "stuck", dependsOn: ["r1", "r2"] }),
+        item("s2", { choiceGroupId: "stuck", dependsOn: ["r1", "r2"] }),
+      ],
+    });
+    const started = performance.now();
+    expect(completeSelection(c, [])).toEqual({ status: "none" });
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("gives up within its limit and says so instead of claiming an answer", () => {
+    // Pigeonhole: eleven groups that each need one of ten slots. Proving it impossible takes too long.
+    const slots = Array.from({ length: 10 }, (_, n) => group(`slot${n}`));
+    const groups = Array.from({ length: 11 }, (_, g) => group(`g${g}`, "exactly_one"));
+    const c = content({
+      choiceGroups: [...groups, ...slots],
+      deliverables: groups.flatMap((g) =>
+        slots.flatMap((s) => [item(`${g.id}-${s.id}-seat`, { choiceGroupId: s.id }), item(`${g.id}-${s.id}`, { choiceGroupId: g.id, dependsOn: [`${g.id}-${s.id}-seat`] })]),
+      ),
+    });
+    const started = performance.now();
+    expect(completeSelection(c, [])).toEqual({ status: "unknown" });
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

@@ -22,7 +22,7 @@ import { useProposalActions } from "../workspace/use-proposal-actions";
 import { BasicsEditor, PaymentsEditor, PricingEditor, TermsEditor } from "./other-editors";
 import { ScopeEditor } from "./scope-editor";
 import type { EditorProps } from "./shared";
-import { useAutosave, type SaveState } from "./use-autosave";
+import { useAutosave, useLeaveGuard, type SaveState } from "./use-autosave";
 
 const TABS: { key: BuilderSection; label: string; Editor: (p: EditorProps) => React.ReactNode }[] = [
   { key: "basics", label: "Basics", Editor: BasicsEditor },
@@ -67,6 +67,13 @@ export function Builder({ id, initial, revision, studio, liveVersion, revising, 
       if (await save.flush()) setDialog("review");
       else toast("Your latest changes aren't saved yet. Resolve that before publishing.", { tone: "error" });
     });
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const leave = (href: string) =>
+    start(async () => {
+      if (await save.flush()) router.push(href);
+      else setLeaving(href);
+    });
+  useLeaveGuard(save.isDirty, leave);
   const publish = () =>
     start(async () => {
       const result = await attempt(() => publishAction(id, save.revision.current));
@@ -84,9 +91,9 @@ export function Builder({ id, initial, revision, studio, liveVersion, revising, 
           <Link href={version ? `/proposals/${id}` : "/dashboard"} aria-label="Back" className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-sunken"><ArrowLeft className="size-4" /></Link>
           <div className="min-w-0 flex-1">
             <h1 className="truncate leading-tight font-semibold">{content.title || "Untitled proposal"}</h1>
-            <SaveStatus state={save.state} version={version} onRetry={() => void save.flush()} />
+            <SaveStatus state={save.state} version={version} onRetry={() => void save.flush()} onDiscard={() => { save.abandon(); location.reload(); }} />
           </div>
-          <Button onClick={() => start(async () => { if (await save.flush()) router.push(`/proposals/${id}/preview`); })} disabled={pending}><Eye /> <span className="max-sm:sr-only">Preview</span></Button>
+          <Button onClick={() => leave(`/proposals/${id}/preview`)} disabled={pending}><Eye /> <span className="max-sm:sr-only">Preview</span></Button>
           <Button variant="primary" onClick={review} disabled={pending || save.state.kind === "blocked"}><Send /> Publish</Button>
         </div>
       </div>
@@ -130,18 +137,25 @@ export function Builder({ id, initial, revision, studio, liveVersion, revising, 
         {errors.length === 0 && <PublishFacts content={content} today={today} />}
         <IssueList issues={issues} onOpen={(section) => { setTab(section); setDialog("closed"); }} />
       </Dialog>
+      <Dialog
+        open={leaving !== null}
+        onOpenChange={(o) => !o && setLeaving(null)}
+        title="Leave without saving?"
+        description="Your latest changes could not be saved. If you leave now, they are lost."
+        footer={<><Button onClick={() => setLeaving(null)}>Keep editing</Button><Button variant="danger" onClick={() => { save.abandon(); router.push(leaving!); }}>Leave without saving</Button></>}
+      />
       <Published open={dialog === "done"} onClose={() => setDialog("closed")} id={id} token={token} version={version ?? 1} />
     </div>
   );
 }
 
-function SaveStatus({ state, version, onRetry }: { state: SaveState; version: number | null; onRetry: () => void }) {
+function SaveStatus({ state, version, onRetry, onDiscard }: { state: SaveState; version: number | null; onRetry: () => void; onDiscard: () => void }) {
   const suffix = version ? ` · Version ${version} is live` : " · Not published";
   if (state.kind === "error" || state.kind === "blocked") {
     return (
       <p role="alert" className="text-sm text-danger">
         {state.message}{" "}
-        <button type="button" className="rounded-sm font-semibold underline underline-offset-2" onClick={state.kind === "error" ? onRetry : () => location.reload()}>{state.kind === "error" ? "Try again" : "Reload"}</button>
+        <button type="button" className="rounded-sm font-semibold underline underline-offset-2" onClick={state.kind === "error" ? onRetry : onDiscard}>{state.kind === "error" ? "Try again" : "Discard and reload"}</button>
       </p>
     );
   }

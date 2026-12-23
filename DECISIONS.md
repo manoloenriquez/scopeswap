@@ -31,6 +31,10 @@
 
 16. **Accepted proposals cannot be deleted**, only archived, so an approval record is not lost by accident.
 17. **Opening a new revision keeps the accepted version live** until the revision is published.
+    Changes that were unpublished at the moment of acceptance are kept but locked. The studio can continue them in a revision.
 18. **Clients can send a configuration without accepting it.** This is the negotiation step: the studio sees the exact scope and message, and can start a revision from it.
 19. **Demo reset only touches sample proposals.** Proposals you create and your settings are kept.
 20. **Approval is an application confirmation**, worded that way everywhere. It is not a certified electronic signature.
+21. **An acceptance also states which date the client's page was quoting from.** If the schedule has moved since, they are asked to reload, so nobody agrees to dates they never saw.
+22. **`/demo` is public only while the sample is untouched.** Once the owner publishes over it or replaces its link, only the owner is taken there. A reset restores it.
+23. **The optimizer reports when it could not prove an answer.** Searches have a step limit. A scope too tangled to check cannot be published.

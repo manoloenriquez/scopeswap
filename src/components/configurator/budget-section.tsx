@@ -71,7 +71,7 @@ export function BudgetSection({ c, readOnly, onAsk }: { c: Configuration; readOn
         )}
         {plans?.status === "impossible" && (
           <motion.div key="impossible" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="mt-6 border-t border-line pt-5">
-            <p className="font-semibold">The smallest version of this project is {formatMoney(plans.minimumMinor, currency)}.</p>
+            <p className="font-semibold">The smallest version {plans.exact ? "of this project" : "we found"} is {formatMoney(plans.minimumMinor, currency)}.</p>
             <p className="mt-1 max-w-[60ch] text-ink-2">
               That is {formatMoney(plans.shortfallMinor, currency)} above this budget. It covers only the work that is always included. {c.proposal.studio.businessName} may be able to split the project into phases.
             </p>

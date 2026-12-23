@@ -24,6 +24,8 @@ export default async function ProposalPage({ params }: Props) {
   const detail = await load((await params).id);
   if (!detail) notFound();
   const { proposal, status, locked, current, versions, acceptances, configurations, activity, today } = detail;
+  // Once accepted, the page speaks for the agreed version. Kept changes are offered separately.
+  const title = (locked ? current?.content.title : proposal.draft.title) || "Untitled proposal";
   const now = new Date().toISOString();
   const content = current?.content ?? proposal.draft;
   const timezone = current?.studio.timezone ?? "UTC";
@@ -36,7 +38,7 @@ export default async function ProposalPage({ params }: Props) {
       <Link href="/dashboard" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-ink-2 hover:text-ink"><ArrowLeft className="size-4" /> Proposals</Link>
       <div className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.035em] break-words">{proposal.draft.title || "Untitled proposal"}</h1>
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.035em] break-words">{title}</h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-2">
             <StatusLabel status={status} />
             <span>{[content.client.name, content.client.company].filter(Boolean).join(", ")}</span>
@@ -44,7 +46,7 @@ export default async function ProposalPage({ params }: Props) {
             {current && proposal.draftDirty && <span className="text-caution">Unpublished changes</span>}
           </p>
         </div>
-        <ProposalHeaderActions id={proposal.id} title={proposal.draft.title} locked={locked} archived={proposal.archivedAt !== null} canDelete={acceptances.length === 0} />
+        <ProposalHeaderActions id={proposal.id} title={title} locked={locked} dirty={proposal.draftDirty} archived={proposal.archivedAt !== null} canDelete={acceptances.length === 0} />
       </div>
 
       <div className="mt-8 grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -57,6 +59,16 @@ export default async function ProposalPage({ params }: Props) {
                 {accepted.snapshot.totalMinor !== suggestedTotal && ` ${formatMoney(Math.abs(accepted.snapshot.totalMinor - suggestedTotal), content.currency)} ${accepted.snapshot.totalMinor > suggestedTotal ? "above" : "below"} your suggestion.`}
               </p>
               <p className="mt-2 text-xs text-ink-3">Reference {accepted.id}. An in-app confirmation, not a certified electronic signature.</p>
+            </section>
+          )}
+
+          {locked && proposal.draftDirty && (
+            <section aria-labelledby="kept" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-strong px-5 py-4">
+              <div>
+                <h2 id="kept" className="font-semibold">You had unpublished changes</h2>
+                <p className="mt-0.5 text-sm text-ink-2">They are not part of what was accepted, and your client hasn&apos;t seen them.</p>
+              </div>
+              <ReviseButton id={proposal.id} from={{ keepDraft: true }} dirty={false}>Continue those changes</ReviseButton>
             </section>
           )}
 
