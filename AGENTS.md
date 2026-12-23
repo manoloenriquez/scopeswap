@@ -23,7 +23,7 @@ Next.js 16 App Router, React 19, TypeScript 6.0 (pinned below 6.1 for typescript
 - `supabase`: migration and tests. No adapter yet.
 
 ## Commands
-- Run: `pnpm dev` (port 4400)
+- Run: `pnpm dev` (port 4460)
 - Validate everything: `pnpm check`
 - After editing the migration: `bash supabase/tests/run.sh`
 - One Playwright file: `pnpm test:e2e tests/e2e/client.spec.ts` (serves the last `pnpm build`)
@@ -36,3 +36,21 @@ Optional `SCOPESWAP_DB` and `WORKSPACE_PASSPHRASE`. See `.env.example`.
 - The configurator lays itself out with container queries, because the builder shows it in a phone-width panel. Do not use viewport breakpoints in it.
 - A schema change needs both `src/server/sqlite/schema.ts` and the Supabase migration.
 - Lifecycle changes in the SQLite repository need the same change in the Postgres functions.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

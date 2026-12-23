@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const PORT = 4410;
+const PORT = 4461;
 /** Every run starts from its own empty database, so your workspace is never touched. */
 const db = process.env.E2E_DB ?? join(tmpdir(), `scopeswap-e2e-${Date.now()}.db`);
 process.env.E2E_DB = db;

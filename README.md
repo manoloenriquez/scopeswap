@@ -13,7 +13,7 @@ pnpm install
 pnpm dev
 ```
 
-Open **http://127.0.0.1:4400**. The first visit creates a local database with seven sample proposals from a fictional Manila studio.
+Open **http://127.0.0.1:4460**. The first visit creates a local database with seven sample proposals from a fictional Manila studio.
 
 | Where | What |
 |---|---|
@@ -34,14 +34,14 @@ Reset restores only the samples. Your own proposals and settings stay. If you pu
 
 | Command | Does |
 |---|---|
-| `pnpm dev` | Development server on port 4400 |
+| `pnpm dev` | Development server on port 4460 |
 | `pnpm build` then `pnpm start` | Production build on the same port |
 | `pnpm test` | Unit and persistence tests |
 | `pnpm test:e2e` | Playwright. Needs `pnpm build` first, and `pnpm exec playwright install chromium` once |
 | `pnpm check` | Lint, types, tests, build and Playwright in order |
 | `bash supabase/tests/run.sh` | Tests the Postgres migration in a throwaway cluster. Needs PostgreSQL 17 |
 
-Playwright uses its own temporary database on port 4410, so it never touches your data.
+Playwright uses its own temporary database on port 4461, so it never touches your data.
 
 ## Settings
 
@@ -50,7 +50,7 @@ Both variables are optional. See `.env.example`.
 - `SCOPESWAP_DB`: path of the SQLite file. Defaults to `data/scopeswap.db`.
 - `WORKSPACE_PASSPHRASE`: requires sign-in. Without it, the workspace opens only on this computer. Client links work from any host either way.
 
-To let someone on your network open a client link, set a passphrase, then run `pnpm build` and `pnpm exec next start -p 4400`, which listens on all interfaces.
+To let someone on your network open a client link, set a passphrase, then run `pnpm build` and `pnpm exec next start -p 4460`, which listens on all interfaces.
 
 ## How it fits together
 
