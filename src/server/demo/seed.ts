@@ -157,9 +157,10 @@ function must(result: { ok: boolean }) {
 export async function demoToken(repo: SqliteRepository, isOwner: boolean): Promise<string | null> {
   for (const p of await repo.listProposals()) {
     if (!p.isDemo || p.archivedAt || !p.currentVersionId) continue;
-    const version = await repo.getVersion(p.currentVersionId);
-    if (!version?.content.deliverables.some((d) => d.id === demo.FLAGSHIP_ITEM)) continue;
-    if (isOwner || (version.number === 1 && !repo.linkWasReplaced(p.id))) return p.shareToken;
+    // The first version never changes, so it identifies the sample whatever was done to it since.
+    const first = (await repo.listVersions(p.id)).at(-1);
+    if (!first?.content.deliverables.some((d) => d.id === demo.FLAGSHIP_ITEM)) continue;
+    if (isOwner || (first.id === p.currentVersionId && !repo.linkWasReplaced(p.id))) return p.shareToken;
   }
   return null;
 }

@@ -192,6 +192,26 @@ describe("completing a selection", () => {
     expect(none).toBeGreaterThan(5);
   });
 
+  it("stays exact when large prices are shared between many groups", () => {
+    // Found in review: fractional shares once rounded up and hid the option that is one unit cheaper.
+    const rest = Array.from({ length: 6 }, (_, i) => group(`g${i}`, "exactly_one"));
+    const c = content({
+      choiceGroups: [group("first", "exactly_one"), ...rest],
+      deliverables: [
+        item("x", { priceMinor: 999_999_999_998 }),
+        item("y", { priceMinor: 999_999_999_999 }),
+        item("a", { choiceGroupId: "first", priceMinor: 0 }),
+        item("b", { choiceGroupId: "first", priceMinor: 0 }),
+        ...rest.flatMap((g) => [
+          item(`${g.id}-a`, { choiceGroupId: g.id, priceMinor: 0, dependsOn: ["a", "y"] }),
+          item(`${g.id}-b`, { choiceGroupId: g.id, priceMinor: 0, dependsOn: ["b", "x"] }),
+        ]),
+      ],
+    });
+    const result = completeSelection(c, []);
+    expect(result.status === "found" && [result.exact, result.ids.has("x"), result.ids.has("y")]).toEqual([true, true, false]);
+  });
+
   it("rules out a hopeless group at once, however many choices come before it", () => {
     const groups = Array.from({ length: 9 }, (_, i) => group(`g${i}`, "exactly_one"));
     const c = content({

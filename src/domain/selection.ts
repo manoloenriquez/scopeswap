@@ -119,7 +119,8 @@ export function completeSelection(
       .map((needs) => [...needs].map((id) => position.get(id)!));
     return [{ at, options }];
   });
-  const sharers = items.map((_, i) => mustFill.filter((g) => g.options.some((needs) => needs.includes(i))).length);
+  // Rounded down, so the bound stays in whole numbers and can never overstate the cost.
+  const shareOf = items.map((d, i) => Math.floor(d.priceMinor / (mustFill.filter((g) => g.options.some((needs) => needs.includes(i))).length || 1)));
 
   let best: { state: Uint8Array; cost: number } | null = null;
   let steps = 0;
@@ -143,7 +144,7 @@ export function completeSelection(
             break;
           }
           adds += items[i]!.priceMinor;
-          share += items[i]!.priceMinor / sharers[i]!;
+          share += shareOf[i]!;
         }
         if (!fits) continue;
         viable.push({ needs, adds });
@@ -153,8 +154,7 @@ export function completeSelection(
       bound += least;
       if (!open || viable.length < open.length) open = viable;
     }
-    // Prices are whole numbers. The tolerance keeps fractional shares from cutting a tie-breaker.
-    if (best && cost + Math.ceil(bound - 1e-6) >= best.cost) return;
+    if (best && cost + bound >= best.cost) return;
     if (!open) {
       best = { state, cost };
       return;

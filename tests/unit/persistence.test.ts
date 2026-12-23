@@ -324,9 +324,10 @@ describe("sample data", () => {
 
     await resetDemo(repo);
     const p = await flagship();
-    await desk.saveDraft(p.id, { ...p.draft, title: "A real client's project" }, p.revision);
+    await desk.saveDraft(p.id, sample({ title: "A real client's project" }), p.revision);
     expect((await desk.publish(p.id, p.revision + 1)).ok).toBe(true);
     expect(await demoToken(repo, false)).toBeNull();
+    expect(await demoToken(repo, true)).toBe(p.shareToken);
   });
 
   it("covers every status, passes every rule, and resets without touching your work", async () => {
