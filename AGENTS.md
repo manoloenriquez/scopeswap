@@ -1,0 +1,38 @@
+# scopeswap: agent guide
+
+## Purpose
+Interactive proposals. A studio publishes a scope, and its client configures it against a budget, compares, then accepts or declines through a private link. Status (2026-12-23): local MVP complete.
+
+## Rules to keep
+- Money is integer minor units, percentages are basis points. Round only in `src/domain/pricing.ts` and `money.ts`.
+- Never accept a total from the browser. Actions take a version id and item ids; services recompute.
+- Every private page, route and action starts with `openWorkspace()`. Token holders go through `openClientDesk()`.
+- Public pages get `toPublicProposal()`, never a database row. Internal notes and the client's email stay private.
+- Versions, acceptances and activity are immutable, by database trigger. Change behaviour by publishing a new version.
+- `src/domain` stays pure: no I/O, no React, and "today" is always passed in.
+- Do not call acceptance a signature.
+
+## Stack
+Next.js 16 App Router, React 19, TypeScript 6.0 (pinned below 6.1 for typescript-eslint), ESLint 9, Tailwind 4, Zod 4, Motion, Radix, dnd-kit, `node:sqlite`, Vitest, Playwright. pnpm only. Read `node_modules/next/dist/docs` before using a Next API from memory.
+
+## Where things are
+- `src/domain`: `schema.ts` is the document shape. `selection`, `pricing`, `timeline`, `optimizer`, `quote`.
+- `src/server`: `repository.ts` (interface), `sqlite/`, `services.ts`, `views.ts` (public projection), `access.ts`, `demo/`.
+- `src/app/actions`: `workspace.ts` (private), `client.ts` (public).
+- `src/components`: `ui`, `builder`, `configurator`, `workspace`.
+- `supabase`: migration and tests. No adapter yet.
+
+## Commands
+- Run: `pnpm dev` (port 4400)
+- Validate everything: `pnpm check`
+- After editing the migration: `bash supabase/tests/run.sh`
+- One Playwright file: `pnpm test:e2e tests/e2e/client.spec.ts` (serves the last `pnpm build`)
+
+## Environment
+Optional `SCOPESWAP_DB` and `WORKSPACE_PASSPHRASE`. See `.env.example`.
+
+## Cautions
+- `data/` holds the user's real local proposals. Point `SCOPESWAP_DB` elsewhere for experiments.
+- The configurator lays itself out with container queries, because the builder shows it in a phone-width panel. Do not use viewport breakpoints in it.
+- A schema change needs both `src/server/sqlite/schema.ts` and the Supabase migration.
+- Lifecycle changes in the SQLite repository need the same change in the Postgres functions.
