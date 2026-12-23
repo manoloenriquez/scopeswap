@@ -4,7 +4,7 @@ Optional. Without it the app uses a local SQLite file and needs no accounts. Wit
 
 ## Connect a project
 
-Everything here changes a hosted project, so try a staging project first.
+Use a Supabase project of its own. The registration setting in step 3 applies to every app in a project, and so does the secret key. Try a staging project first.
 
 1. **Create the tables.** `pnpm exec supabase link --project-ref <ref>`, then `pnpm exec supabase db push --remote`. Without `--remote` the CLI updates the local stack instead. Or paste `migrations/*.sql` into the SQL editor.
 2. **Expose the schema.** In Data API settings, add `scopeswap` to **Exposed schemas**. Don't add the broad grants Supabase's guide suggests: the migration already grants exactly what is needed.
