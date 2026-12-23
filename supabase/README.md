@@ -6,7 +6,7 @@ Optional. Without it the app uses a local SQLite file and needs no accounts. Wit
 
 Everything here changes a hosted project, so try a staging project first.
 
-1. **Create the tables.** `pnpm exec supabase link --project-ref <ref>`, then `pnpm exec supabase db push`. Or paste `migrations/*.sql` into the SQL editor.
+1. **Create the tables.** `pnpm exec supabase link --project-ref <ref>`, then `pnpm exec supabase db push --remote`. Without `--remote` the CLI updates the local stack instead. Or paste `migrations/*.sql` into the SQL editor.
 2. **Expose the schema.** In Data API settings, add `scopeswap` to **Exposed schemas**. Don't add the broad grants Supabase's guide suggests: the migration already grants exactly what is needed.
 3. **Close registration.** In Authentication settings, turn off **Allow new users to sign up** and anonymous sign-ins. If you leave sign-ups on, anyone who learns the publishable key can create an account and an empty workspace. They still can't see yours.
 4. **Create accounts** under Authentication → Users → **Add user**, with a password. Email invitations won't work, because the app has no page to set a password.
@@ -33,7 +33,7 @@ Serve the app over https behind a proxy that sets `X-Forwarded-Proto`, which is 
 - Row level security is forced on every table. No role can write to a table directly.
 - Owners can't publish by calling the API themselves, because the server works out the totals. It also re-checks the stored draft first.
 - Client decisions check the link, live version, status, expiry and archive state while holding the proposal's row lock.
-- Versions, acceptances and activity can't be changed. A proposal that was ever accepted can't be deleted, and neither can its owner's Supabase user.
+- Versions, acceptances and activity can't be changed. A proposal that was ever accepted can't be deleted. Supabase also refuses to delete a user who has a workspace, so turn off their access by banning them.
 - Signing out ends that device's session. An access token already copied elsewhere works until it expires, one hour by default.
 
 ## Work on it
