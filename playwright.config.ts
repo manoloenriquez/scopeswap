@@ -19,7 +19,8 @@ export default defineConfig({
   webServer: {
     command: `node_modules/.bin/next start -H 127.0.0.1 -p ${PORT}`,
     url: `http://127.0.0.1:${PORT}/demo`,
-    env: { SCOPESWAP_DB: db },
+    // Blank values win over any .env.local, so a real Supabase project is never used here.
+    env: { SCOPESWAP_DB: db, SUPABASE_URL: "", SUPABASE_PUBLISHABLE_KEY: "", SUPABASE_SECRET_KEY: "", WORKSPACE_PASSPHRASE: "" },
     reuseExistingServer: false,
     timeout: 30_000,
   },

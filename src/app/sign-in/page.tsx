@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SignInForm } from "@/components/workspace/sign-in-form";
 import { MessagePage } from "@/components/ui/message-page";
-import { workspaceAccess } from "@/server";
+import { usesAccounts, workspaceAccess } from "@/server";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -19,7 +19,7 @@ export default async function SignInPage() {
   }
   return (
     <MessagePage title="Sign in to your workspace">
-      <SignInForm />
+      <SignInForm account={usesAccounts()} />
     </MessagePage>
   );
 }

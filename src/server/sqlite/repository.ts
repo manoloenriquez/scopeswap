@@ -13,7 +13,17 @@ import type {
   VersionRecord,
   WorkspaceRecord,
 } from "../records";
-import type { DecisionFailure, DecisionResult, DecisionTarget, PublishInput, PublishResult, Repository, SaveResult } from "../repository";
+import type {
+  ClientRepository,
+  DecisionFailure,
+  DecisionResult,
+  DecisionTarget,
+  OpenedLink,
+  PublishInput,
+  PublishResult,
+  SaveResult,
+  WorkspaceRepository,
+} from "../repository";
 import { GUARDS, SCHEMA_VERSION, TABLES } from "./schema";
 
 const WORKSPACE_ID = "local";
@@ -24,7 +34,7 @@ const str = (v: SQLInputValue | undefined) => String(v);
 const orNull = (v: SQLInputValue | undefined) => (v === null || v === undefined ? null : String(v));
 const json = <T>(v: SQLInputValue | undefined) => JSON.parse(String(v)) as T;
 
-export class SqliteRepository implements Repository {
+export class SqliteRepository implements WorkspaceRepository, ClientRepository {
   private readonly db: DatabaseSync;
 
   constructor(
@@ -220,6 +230,17 @@ export class SqliteRepository implements Repository {
   async getVersion(id: string) {
     const row = this.one("SELECT * FROM proposal_versions WHERE id = ?", id);
     return row ? toVersion(row) : null;
+  }
+  async getVersions(ids: string[]) {
+    return this.all("SELECT * FROM proposal_versions WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids)).map(toVersion);
+  }
+
+  async openLink(token: string, versionId?: string): Promise<OpenedLink | null> {
+    const proposal = await this.getProposalByToken(token);
+    const wanted = versionId ?? proposal?.currentVersionId;
+    const version = proposal && wanted ? await this.getVersion(wanted) : null;
+    if (!proposal || version?.proposalId !== proposal.id) return null;
+    return { proposal, version, acceptance: (await this.listAcceptances(proposal.id)).find((a) => a.versionId === version.id) ?? null };
   }
 
   async recordView(token: string, versionId: string) {

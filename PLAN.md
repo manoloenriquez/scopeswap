@@ -65,23 +65,25 @@ Acceptance is one atomic operation that rechecks current version, status, expiry
 
 A second, optional store. With no environment file the app stays exactly as it is: SQLite, sample data, no sign-in on this computer.
 
-**Switch.** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`, all server-only. All three select Supabase. Some but not all is an error naming the missing one. None means SQLite.
+**Switch.** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`, all server-only. All three select Supabase. Some but not all is an error naming the missing one. None means SQLite. Swapped keys are also refused.
 
 **Interface.** `Repository` splits into `WorkspaceRepository` (owner) and `ClientRepository` (link holder), and each service takes the narrower one. SQLite implements both. Supabase has one class for each, because they hold different credentials:
 
 | Class | Credentials | Reads | Writes |
 |---|---|---|---|
 | `SupabaseWorkspaceRepository` | The signed-in owner's JWT | Tables under RLS | Owner RPCs that check `auth.uid()` |
-| `SupabaseClientRepository` | Secret key | By share token, through an RPC so tokens stay out of request logs | Decision RPCs that check the token under a row lock |
+| `SupabaseClientRepository` | Secret key, which has no table access | One token-bound RPC, `open_link`. Tokens travel in the body, so they stay out of request logs | Decision RPCs that check the token under a row lock |
 
 `publish` is the one owner operation that uses the secret key: `publish(owner, id, revision, studio, totals)` is executable by `service_role` only, takes the owner id from verified claims, and checks ownership and revision under the row lock. An owner calling the API directly therefore can't publish invented totals. This replaces the two-step `prepare_publish` + `publish` and its table.
 
-**Schema.** `0001_scopeswap.sql` was never applied anywhere, so it is corrected in place (and renamed by CLI convention) to match SQLite exactly: activity wording, `duplicated` events, computed `draft_dirty`, archived drafts stay editable, `revision_open` only on accepted proposals, acceptance bumps `revision`, archive/link/view leave `updated_at` alone, activity ids are a sequence. RLS stays forced, `anon` has no access, functions are revoked from PUBLIC.
+**Schema.** `0001_scopeswap.sql` was never applied anywhere, so it is corrected in place (and renamed by the CLI's convention) to match SQLite exactly: activity wording, `duplicated` events, computed `draft_dirty`, archived drafts stay editable, `revision_open` only on accepted proposals, acceptance bumps `revision`, archive/link/view leave `updated_at` alone, activity ids are a sequence. RLS stays forced, `anon` has no access, functions are revoked from PUBLIC.
 
 **Accounts.** Supabase Auth, email and password, no sign-up page: the operator creates users in the dashboard. `@supabase/ssr` keeps the session in httpOnly cookies under an app-specific name. `openWorkspace()` stays the only gate and verifies with `getClaims()`. Anonymous users are refused in the app and in SQL. `src/proxy.ts` only refreshes tokens, only on workspace routes, and does nothing in SQLite mode. A new user gets an empty workspace with neutral settings on first visit. Each user has one isolated workspace. No team accounts.
 
 **Not in Supabase mode.** Sample data, `/demo`, `WORKSPACE_PASSPHRASE`, and importing an existing SQLite file.
 
-**Details.** Ids that aren't UUIDs are "not found", not a database error. Timestamps are normalised to ISO with milliseconds. Lists page past PostgREST's 1000-row cap. NUL and lone surrogates, which `jsonb` rejects, are cleaned before writing. The dashboard fetches versions in one query (`getVersions`) instead of one per proposal.
+**Details.** Ids that aren't UUIDs are "not found", not a database error. Timestamps are normalised to ISO with milliseconds. Lists page past PostgREST's 1000-row cap. NUL and lone surrogates, which `jsonb` rejects, are cleaned before writing. The dashboard fetches versions in batches (`getVersions`) instead of one per proposal. Timestamps are read after the row lock, and sequences give history its order.
+
+**Unchecked writes.** An owner can call the draft and settings functions without the app, so `publish` validates the stored document and logo again. The revision check under the lock makes that the document that is frozen.
 
 **Tests.** The behaviour tests become a contract suite that runs against SQLite in `pnpm test` and against a real local Supabase stack in `pnpm test:supabase`, which adds tenant isolation, direct-API abuse and concurrency, then drives the built app in a browser. The SQL assertions stay. Nothing is applied to a hosted project.

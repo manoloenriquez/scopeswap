@@ -16,4 +16,4 @@ trap 'exit 1' INT TERM HUP
 "$bin/pg_ctl" -D "$root/data" -l "$root/server.log" -o "-c listen_addresses='' -k $root -p 5432" -w start >/dev/null ||
   { cat "$root/server.log"; exit 1; }
 "$bin/psql" -X -q -v ON_ERROR_STOP=1 -h "$root" -p 5432 -U postgres -d postgres \
-  -f bootstrap.sql -f ../migrations/0001_scopeswap.sql -f assertions.sql
+  -f bootstrap.sql $(printf -- '-f %s ' ../migrations/*.sql) -f assertions.sql

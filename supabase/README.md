@@ -1,17 +1,50 @@
 # ScopeSwap on Supabase
 
-The app still uses SQLite. **The Supabase adapter is not included.**
+Optional. Without it the app uses a local SQLite file and needs no accounts. With it, each person signs in and gets a workspace of their own.
 
-The `scopeswap` schema forces RLS and grants owners read access to their own workspace. Anonymous clients have no access. Owner RPCs check identity and serialize writes on the proposal. Versions, acceptance snapshots and activity are immutable. Deleting an unaccepted proposal removes its history. Any past acceptance prevents deletion. Service-only decisions check the live link, version, archive state, status and expiry under lock. Each version allows 20 configurations and one acceptance. The server remains responsible for validating documents, computing snapshots and pricing, and deriving the decision date from the frozen studio timezone.
+## Connect a project
 
-## Local verification
+Everything here changes a hosted project, so try a staging project first.
 
-Run `bash supabase/tests/run.sh` from the project root as a non-root user. It needs PostgreSQL 17 with pgcrypto. Set `PG_BIN` to the directory containing initdb and psql if it differs from `/opt/homebrew/opt/postgresql@17/bin`. Tests create and remove a disposable Unix-socket-only cluster with stub Auth roles. They do not connect to Supabase or an existing server.
+1. **Create the tables.** `pnpm exec supabase link --project-ref <ref>`, then `pnpm exec supabase db push`. Or paste `migrations/*.sql` into the SQL editor.
+2. **Expose the schema.** In Data API settings, add `scopeswap` to **Exposed schemas**. Don't add the broad grants Supabase's guide suggests: the migration already grants exactly what is needed.
+3. **Close registration.** In Authentication settings, turn off **Allow new users to sign up** and anonymous sign-ins. If you leave sign-ups on, anyone who learns the publishable key can create an account and an empty workspace. They still can't see yours.
+4. **Create accounts** under Authentication → Users → **Add user**, with a password. Email invitations won't work, because the app has no page to set a password.
+5. **Set three variables** in the app's environment and restart. All are read on the server only.
 
-## Migration order
+   ```
+   SUPABASE_URL=https://<ref>.supabase.co
+   SUPABASE_PUBLISHABLE_KEY=sb_publishable_…
+   SUPABASE_SECRET_KEY=sb_secret_…
+   ```
 
-1. Back up SQLite. In a staging Supabase project, apply `migrations/0001_scopeswap.sql` as the privileged migration role with BYPASSRLS. Confirm pgcrypto is in `extensions`.
-2. Configure Supabase Auth, create the owner account and provision its workspace through a trusted migration. Add `scopeswap` to Data API **Exposed schemas**. Keep the migration’s narrow grants. Keep service credentials exclusively on the server.
-3. Write an adapter behind `Repository`. Map snake_case records to camelCase, preserve JSON keys and check bigint conversions. Use the owner's JWT for workspace reads and owner RPCs. Use server credentials for public lookups, decisions and explicit activity logging. Only send the sanitized public projection to clients.
-4. For `publish`, validate the exact draft revision server-side. Call `prepare_publish` as service_role, then `publish` as the owner. The second call consumes matching totals and freezes the version atomically. Use one database transaction with local role changes for strict single-transaction semantics. Separate HTTP calls can leave an unused input, which cannot publish a different revision.
-5. Import a copy in a transaction. Map IDs to UUIDs, insert proposals as drafts, load versions, restore pointers and statuses, then load configurations, acceptances and activity. Preserve share tokens, timestamps, snapshots and frozen timezones. Compare counts and totals, test owner isolation and client workflows, then pause writes, repeat the verified import against the final backup and switch adapters.
+`WORKSPACE_PASSPHRASE` and `SCOPESWAP_DB` are ignored from then on, there is no sample data, and `/demo` leads to the dashboard. Existing SQLite proposals are not copied across.
+
+Serve the app over https behind a proxy that sets `X-Forwarded-Proto`, which is what marks the session cookie as secure. Client links carry their secret in the path, so keep `/p/…` out of any access logs you share.
+
+## Who can do what
+
+| Caller | Tables | Functions |
+|---|---|---|
+| Visitor, publishable key only | None | None |
+| Signed-in owner | Read their own rows | Edit their own workspace and proposals |
+| The app's server, secret key | None | `publish`, `open_link`, `record_view`, and the three client decisions |
+
+- Row level security is forced on every table. No role can write to a table directly.
+- Owners can't publish by calling the API themselves, because the server works out the totals. It also re-checks the stored draft first.
+- Client decisions check the link, live version, status, expiry and archive state while holding the proposal's row lock.
+- Versions, acceptances and activity can't be changed. A proposal that was ever accepted can't be deleted, and neither can its owner's Supabase user.
+- Signing out ends that device's session. An access token already copied elsewhere works until it expires, one hour by default.
+
+## Work on it
+
+| Command | Does |
+|---|---|
+| `pnpm db:start` / `pnpm db:stop` | Local stack on ports 57020 to 57027. Needs Docker |
+| `pnpm test:supabase` | Adapter, isolation and race tests, then the built app in a browser. Needs the stack and `pnpm build` |
+| `bash supabase/tests/run.sh` | SQL assertions in a throwaway cluster. Needs PostgreSQL 17, not Docker. `PG_BIN` sets its location |
+| `pnpm exec supabase db reset` | Rebuilds the local database, for example after editing the migration |
+
+To run the app against the local stack, copy the values from `pnpm exec supabase status -o env` into `.env.local`.
+
+The migration hasn't been applied to any hosted project yet. Until it has, edit it in place. After that, add new ones with `supabase migration new`.

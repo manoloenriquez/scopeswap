@@ -1,10 +1,11 @@
 import { priceSelection } from "@/domain/pricing";
 import { checkPublishable, type PublishIssue } from "@/domain/publish-checks";
-import type { Currency, ProposalContent, Settings, Status, Studio } from "@/domain/schema";
+import { proposalContentSchema, settingsSchema, type Currency, type ProposalContent, type Settings, type Status, type Studio } from "@/domain/schema";
 import { canonical, suggestedSelection, validateSelection } from "@/domain/selection";
 import { addDays, scheduleSelection, todayIn } from "@/domain/timeline";
 import type { ActivityRecord, AcceptanceRecord, ConfigurationRecord, ProposalRecord, VersionRecord } from "./records";
-import type { DecisionFailure, Repository, SaveResult } from "./repository";
+import { isImage } from "./logo";
+import type { ClientRepository, DecisionFailure, SaveResult, WorkspaceRepository } from "./repository";
 import { buildSnapshot, effectiveStatus, toPublicProposal, type PublicProposal } from "./views";
 
 export interface ProposalRow {
@@ -89,7 +90,7 @@ const isLocked = (p: ProposalRecord) => p.status === "accepted" && !p.revisionOp
 /** Private operations. Only reachable through `openWorkspace`, which checks access first. */
 export class WorkspaceService {
   constructor(
-    private readonly repo: Repository,
+    private readonly repo: WorkspaceRepository,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -111,32 +112,34 @@ export class WorkspaceService {
       this.repo.listActivity({ limit: 12 }),
     ]);
     const today = this.today(settings);
-    const rows = await Promise.all(
-      proposals.map(async (p): Promise<ProposalRow> => {
-        const version = p.currentVersionId ? await this.repo.getVersion(p.currentVersionId) : null;
-        const content = version?.content ?? p.draft;
-        const accepted = p.status === "accepted" ? acceptances.find((a) => a.versionId === p.currentVersionId) : undefined;
-        const total = version ?? totals(p.draft);
-        return {
-          id: p.id,
-          title: (isLocked(p) ? "" : p.draft.title) || content.title,
-          client: content.client.company || content.client.name,
-          status: effectiveStatus(p, version, version ? todayIn(version.studio.timezone, this.now()) : today),
-          archived: p.archivedAt !== null,
-          isDemo: p.isDemo,
-          currency: content.currency,
-          valueMinor: accepted?.snapshot.totalMinor ?? total.suggestedTotalMinor,
-          fullMinor: total.fullTotalMinor,
-          itemCount: content.deliverables.length,
-          versionNumber: version?.number ?? null,
-          hasUnpublishedChanges: version !== null && p.draftDirty,
-          hasAcceptance: acceptances.some((a) => a.proposalId === p.id),
-          expiresOn: content.expiresOn,
-          updatedAt: p.updatedAt,
-          shareToken: version ? p.shareToken : null,
-        };
-      }),
-    );
+    const live = await this.repo.getVersions(proposals.flatMap((p) => p.currentVersionId ?? []));
+    const versions = new Map(live.map((v) => [v.id, v]));
+    const rows = proposals.flatMap((p): ProposalRow[] => {
+      const version = p.currentVersionId ? versions.get(p.currentVersionId) : null;
+      // A live version can't be missing while its proposal exists, so this one was deleted a moment ago.
+      if (version === undefined) return [];
+      const content = version?.content ?? p.draft;
+      const accepted = p.status === "accepted" ? acceptances.find((a) => a.versionId === p.currentVersionId) : undefined;
+      const total = version ?? totals(p.draft);
+      return [{
+        id: p.id,
+        title: (isLocked(p) ? "" : p.draft.title) || content.title,
+        client: content.client.company || content.client.name,
+        status: effectiveStatus(p, version, version ? todayIn(version.studio.timezone, this.now()) : today),
+        archived: p.archivedAt !== null,
+        isDemo: p.isDemo,
+        currency: content.currency,
+        valueMinor: accepted?.snapshot.totalMinor ?? total.suggestedTotalMinor,
+        fullMinor: total.fullTotalMinor,
+        itemCount: content.deliverables.length,
+        versionNumber: version?.number ?? null,
+        hasUnpublishedChanges: version !== null && p.draftDirty,
+        hasAcceptance: acceptances.some((a) => a.proposalId === p.id),
+        expiresOn: content.expiresOn,
+        updatedAt: p.updatedAt,
+        shareToken: version ? p.shareToken : null,
+      }];
+    });
     return { rows, metrics: computeMetrics(rows, settings.defaultCurrency), activity, settings, today };
   }
 
@@ -223,6 +226,11 @@ export class WorkspaceService {
     if (!proposal) return { ok: false as const, reason: "not_found" as const };
     if (proposal.revision !== expectedRevision) return { ok: false as const, reason: "conflict" as const };
     const settings = await this.settings();
+    // A store may accept writes that never passed through this app. Clients only ever see checked
+    // documents: this one is parsed here, and `expectedRevision` makes it the one that is frozen.
+    if (!proposalContentSchema.safeParse(proposal.draft).success || !settingsSchema.safeParse(settings).success || (settings.logoDataUrl && !isImage(settings.logoDataUrl))) {
+      throw new Error("The stored draft or settings are not valid, so they cannot be published.");
+    }
     const issues = checkPublishable(proposal.draft, this.today(settings)).filter((i) => i.severity === "error");
     if (issues.length > 0) return { ok: false as const, reason: "invalid" as const, issues };
     return this.repo.publish(id, expectedRevision, { studio: studioOf(settings), ...totals(proposal.draft) });
@@ -319,17 +327,14 @@ const startOf = (content: Pick<ProposalContent, "deliverables" | "capacityHoursP
 /** What someone holding a share link can do. Every method takes the token, never a proposal id. */
 export class ClientService {
   constructor(
-    private readonly repo: Repository,
+    private readonly repo: ClientRepository,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   async open(token: string): Promise<PublicProposal | null> {
-    const proposal = await this.repo.getProposalByToken(token);
-    if (!proposal?.currentVersionId) return null;
-    if (proposal.archivedAt && proposal.status !== "accepted") return null;
-    const version = await this.repo.getVersion(proposal.currentVersionId);
-    if (!version) return null;
-    const acceptance = (await this.repo.listAcceptances(proposal.id)).find((a) => a.versionId === version.id) ?? null;
+    const link = await this.repo.openLink(token);
+    if (!link || (link.proposal.archivedAt && link.proposal.status !== "accepted")) return null;
+    const { proposal, version, acceptance } = link;
     return toPublicProposal(proposal, version, acceptance, todayIn(version.studio.timezone, this.now()));
   }
 
@@ -353,9 +358,8 @@ export class ClientService {
    * since, they are asked to look again instead of agreeing to dates they never saw.
    */
   private async prepare(token: string, versionId: string, ids: string[], quotedOn: string) {
-    const proposal = await this.repo.getProposalByToken(token);
-    const version = proposal && (await this.repo.getVersion(versionId));
-    if (!proposal || !version || version.proposalId !== proposal.id) return { ok: false as const, reason: "not_found" as const };
+    const version = (await this.repo.openLink(token, versionId))?.version;
+    if (!version) return { ok: false as const, reason: "not_found" as const };
     if (validateSelection(version.content, ids).length > 0) return { ok: false as const, reason: "invalid_selection" as const };
     const today = todayIn(version.studio.timezone, this.now());
     if (startOf(version.content, quotedOn) !== startOf(version.content, today)) return { ok: false as const, reason: "rescheduled" as const };
@@ -376,7 +380,7 @@ export class ClientService {
   }
 
   async decline(input: { token: string; versionId: string; clientName: string; reason: string }): Promise<ClientResult> {
-    const version = await this.repo.getVersion(input.versionId);
+    const version = (await this.repo.openLink(input.token, input.versionId))?.version;
     if (!version) return { ok: false, reason: "not_found" };
     return this.repo.decline({ ...input, today: todayIn(version.studio.timezone, this.now()) });
   }

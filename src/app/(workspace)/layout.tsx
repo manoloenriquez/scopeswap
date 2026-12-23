@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/logo";
 import { ToastProvider } from "@/components/ui/toast";
 import { WorkspaceNav } from "@/components/workspace/nav";
-import { openWorkspace, passphrase } from "@/server";
+import { openWorkspace, passphrase, usesAccounts } from "@/server";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const settings = await (await openWorkspace()).settings();
@@ -18,7 +18,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
           <WorkspaceNav />
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-sm text-ink-2 sm:block">{settings.businessName}</span>
-            {passphrase() && <form action={signOutAction}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>}
+            {(usesAccounts() || passphrase()) && <form action={signOutAction}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>}
           </div>
         </div>
       </header>

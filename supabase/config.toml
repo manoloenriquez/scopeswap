@@ -1,0 +1,54 @@
+# Local stack used by `pnpm test:supabase`. The app itself does not need it.
+# Ports are unique to this project so other Supabase stacks can run beside it.
+project_id = "scopeswap"
+
+[api]
+port = 57021
+# The app talks to its own schema and nothing else.
+schemas = ["scopeswap"]
+extra_search_path = ["extensions"]
+# Far below the hosted default, so the tests notice a list that does not ask for its next page.
+max_rows = 100
+
+[db]
+port = 57022
+shadow_port = 57020
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = false
+port = 57023
+
+[local_smtp]
+enabled = false
+port = 57024
+
+[analytics]
+enabled = false
+port = 57027
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[auth]
+site_url = "http://127.0.0.1:4460"
+# Accounts are created by the operator. A hosted project needs the same two settings.
+enable_signup = false
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enabled = true
+
+[auth.rate_limit]
+# Every test signs in as its own new user.
+sign_in_sign_ups = 1000
+token_refresh = 1000

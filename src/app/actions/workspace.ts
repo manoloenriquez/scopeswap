@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { PublishIssue } from "@/domain/publish-checks";
 import { CURRENCIES, proposalContentSchema, settingsSchema, type ProposalContent, type Settings } from "@/domain/schema";
-import { openWorkspace, passphrase, resetDemoData } from "@/server";
+import { openWorkspace, passphrase, resetDemoData, signInToAccount, signOutOfAccount, usesAccounts } from "@/server";
+import { isImage } from "@/server/logo";
 import { issueSession, matchesPassphrase, SESSION_COOKIE, SESSION_DAYS } from "@/server/access";
 
 /** Every action starts with `openWorkspace`, which refuses anyone who may not be here. */
@@ -118,29 +119,33 @@ export async function updateSettingsAction(input: Settings): Promise<{ ok: true 
   return { ok: true };
 }
 
-/** Checks the bytes, not the label. SVG is left out because it can carry scripts. */
-function isImage(dataUrl: string): boolean {
-  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(dataUrl);
-  if (!match) return false;
-  const head = Buffer.from(match[2]!.slice(0, 24), "base64");
-  if (match[1] === "png") return head.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
-  if (match[1] === "jpeg") return head.subarray(0, 3).toString("hex") === "ffd8ff";
-  return head.subarray(0, 4).toString("latin1") === "RIFF" && head.subarray(8, 12).toString("latin1") === "WEBP";
-}
-
 export async function resetDemoAction(): Promise<{ ok: true } | Failure> {
+  if (usesAccounts()) return { ok: false, message: "This workspace has no samples." };
   await resetDemoData();
   revalidatePath("/dashboard");
   return { ok: true };
 }
 
 const attempts = { count: 0, since: 0 };
-export async function signInAction(_: { message: string } | null, form: FormData): Promise<{ message: string } | null> {
-  const secret = passphrase();
-  if (!secret) redirect("/dashboard");
+/** Shared by everyone on this server. It also keeps guesses from using up Supabase's limit, which token renewals share. */
+function tooManyAttempts(): boolean {
   const now = Date.now();
   if (now - attempts.since > 60_000) Object.assign(attempts, { count: 0, since: now });
-  if (++attempts.count > 10) return { message: "Too many attempts. Wait a minute and try again." };
+  return ++attempts.count > 10;
+}
+const TOO_MANY = { message: "Too many attempts. Wait a minute and try again." };
+
+export async function signInAction(_: { message: string } | null, form: FormData): Promise<{ message: string } | null> {
+  if (usesAccounts()) {
+    if (tooManyAttempts()) return TOO_MANY;
+    const failure = await signInToAccount(String(form.get("email") ?? "").trim().slice(0, 320), String(form.get("password") ?? "").slice(0, 500));
+    if (failure) return { message: failure };
+    attempts.count = 0;
+    redirect("/dashboard");
+  }
+  const secret = passphrase();
+  if (!secret) redirect("/dashboard");
+  if (tooManyAttempts()) return TOO_MANY;
   if (!matchesPassphrase(secret, String(form.get("passphrase") ?? "").slice(0, 500))) return { message: "That passphrase isn't right." };
   attempts.count = 0;
   const secure = (await headers()).get("x-forwarded-proto") === "https";
@@ -149,6 +154,7 @@ export async function signInAction(_: { message: string } | null, form: FormData
 }
 
 export async function signOutAction(): Promise<void> {
-  (await cookies()).delete(SESSION_COOKIE);
+  if (usesAccounts()) await signOutOfAccount();
+  else (await cookies()).delete(SESSION_COOKIE);
   redirect("/sign-in");
 }
