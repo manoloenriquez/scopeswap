@@ -1,0 +1,36 @@
+# Decisions and assumptions
+
+## Platform
+
+1. **Local database is Node's built-in `node:sqlite`.** No native module to compile, so install cannot fail on a toolchain. It needs Node 22.13 or later.
+2. **TypeScript 6.0 and ESLint 9**, not 7 and 10. `typescript-eslint` supports TypeScript below 6.1, and three plugins inside `eslint-config-next` do not yet accept ESLint 10.
+3. **Running Supabase stacks on this machine belong to other projects**, so they were left alone. The schema in `supabase/` is tested against a disposable Postgres instead.
+4. **Hanken Grotesk, self-hosted.** Of the candidates tested, it was the only one with a real ₱ glyph and equal-width digits, which matter when prices animate. No font request leaves the machine.
+
+## Access
+
+5. **The local workspace opens without sign-in, but only on this computer.** The server binds to 127.0.0.1 and workspace access is refused for other hosts. Set `WORKSPACE_PASSPHRASE` to require sign-in and allow other hosts.
+6. **Client links carry 192 bits of randomness**, are never indexed, and can be replaced, which kills the old link.
+7. **Public pages receive a purpose-built object**, not the database row. Internal notes, the client's email, other versions, other clients' data and the activity log never reach the browser. Impact and effort do, because the client's browser computes budgets and dates.
+8. **A view is recorded by the page after it loads**, not by the request, so link previews in chat apps do not mark a proposal as viewed.
+
+## Pricing and schedule
+
+9. **No tax engine.** Tax treatment varies; state it in payment terms.
+10. **Dates assume one team working in sequence.** Total effort plus buffer, divided by weekly capacity over five weekdays. Dependencies affect what is included, not the length, because work is already serial. Public holidays are not modelled.
+11. **A start date in the past moves to the next working day**, so an old proposal never promises a date that has gone.
+12. **Suggested configuration** is every required item plus items the studio preselects.
+
+## Metrics
+
+13. **Proposed value** counts every unarchived proposal that has been published: the accepted total if accepted, otherwise the suggested configuration.
+14. **Acceptance rate** is accepted ÷ (accepted + declined + expired). Open proposals are not counted as losses.
+15. **Currencies are never added together.** The default currency leads; others are listed beside it.
+
+## Lifecycle
+
+16. **Accepted proposals cannot be deleted**, only archived, so an approval record is not lost by accident.
+17. **Opening a new revision keeps the accepted version live** until the revision is published.
+18. **Clients can send a configuration without accepting it.** This is the negotiation step: the studio sees the exact scope and message, and can start a revision from it.
+19. **Demo reset only touches sample proposals.** Proposals you create and your settings are kept.
+20. **Approval is an application confirmation**, worded that way everywhere. It is not a certified electronic signature.
