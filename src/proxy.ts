@@ -1,29 +1,29 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type SetAllCookies } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { readSupabaseConfig, sessionCookie } from "@/server/supabase/config";
+import { isTemporary, readSupabaseConfig, sessionCookie, sessionFetch } from "@/server/supabase/config";
 
 /**
  * Renews an expiring Supabase session before a page reads it, because pages can't write cookies.
  * It decides nothing about access: `openWorkspace` does that. With SQLite it does nothing.
  */
 export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request });
   const config = readSupabaseConfig();
-  if (!config) return response;
+  if (!config) return NextResponse.next({ request });
+  let changes: Parameters<SetAllCookies> | null = null;
   const supabase = createServerClient(config.url, config.publishableKey, {
     cookieOptions: sessionCookie(request.headers),
-    cookies: {
-      getAll: () => request.cookies.getAll(),
-      setAll(list, headers) {
-        for (const { name, value } of list) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
-        for (const { name, value, options } of list) response.cookies.set(name, value, options);
-        // Without these a shared cache could hand one person's session to another.
-        for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
-      },
-    },
+    global: { fetch: sessionFetch },
+    cookies: { getAll: () => request.cookies.getAll(), setAll: (...args) => void (changes = args) },
   });
-  await supabase.auth.getClaims();
+  const { error } = await supabase.auth.getClaims();
+  if (!changes || isTemporary(error)) return NextResponse.next({ request });
+
+  const [list, headers] = changes as Parameters<SetAllCookies>;
+  for (const { name, value } of list) request.cookies.set(name, value);
+  const response = NextResponse.next({ request });
+  for (const { name, value, options } of list) response.cookies.set(name, value, options);
+  // Without these a shared cache could hand one person's session to another.
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
 }
 

@@ -7,7 +7,7 @@ Interactive proposals. A studio publishes a scope, and its client configures it 
 - Money is integer minor units, percentages are basis points. Round only in `src/domain/pricing.ts` and `money.ts`.
 - Never accept a total from the browser. Actions take a version id and item ids; services recompute.
 - Every private page, route and action starts with `openWorkspace()`. Token holders go through `openClientDesk()`.
-- The Supabase secret key is used only in `src/server/supabase`, only through its own functions, and has no table access. Owner reads and writes use the owner's session.
+- The Supabase secret key is used only in `src/server/supabase`, only through its own functions, and has no access to the app's tables. Owner reads and writes use the owner's session.
 - Public pages get `toPublicProposal()`, never a database row. Internal notes and the client's email stay private.
 - Versions, acceptances and activity are immutable, by database trigger. Change behaviour by publishing a new version.
 - `src/domain` stays pure: no I/O, no React, and "today" is always passed in.

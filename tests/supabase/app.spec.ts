@@ -97,9 +97,16 @@ test("an expired session renews itself, even when several pages ask at once", as
   const editor = page.url();
   const before = await expire(context);
   const tabs = await Promise.all([1, 2, 3, 4].map(() => context.newPage()));
-  await Promise.all(tabs.map((tab, i) => tab.goto(["/dashboard", "/settings", editor, "/dashboard"][i]!)));
-  for (const tab of tabs) await expect(tab).not.toHaveURL(/sign-in/);
+  const paths = ["/dashboard", "/settings", editor, "/dashboard"];
+  const replies = await Promise.all(tabs.map((tab, i) => tab.goto(paths[i]!)));
+  expect(replies.map((r) => r!.status())).toEqual([200, 200, 200, 200]);
+  await expect(tabs[0]!.getByTestId("proposal-row")).toContainText("Long lunch");
+  await expect(tabs[1]!.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(tabs[2]!.getByLabel("Cover introduction")).toBeVisible();
+  await expect(tabs[3]!.getByTestId("proposal-row")).toContainText("Long lunch");
   expect(decode(await session(context)).access_token).not.toBe(before.access_token);
+  await tabs[1]!.goto("/dashboard");
+  await expect(tabs[1]!.getByTestId("proposal-row")).toContainText("Long lunch");
 
   // And when the first thing to notice is an autosave.
   await expire(context);

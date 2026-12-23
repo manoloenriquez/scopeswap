@@ -8,7 +8,7 @@ import { DEMO_SETTINGS, demoToken, resetDemo } from "./demo/seed";
 import type { ClientRepository, WorkspaceRepository } from "./repository";
 import { ClientService, WorkspaceService } from "./services";
 import { SqliteRepository } from "./sqlite/repository";
-import { readSupabaseConfig, type SupabaseConfig } from "./supabase/config";
+import { isTemporary, readSupabaseConfig, type SupabaseConfig } from "./supabase/config";
 import { SupabaseClientRepository, SupabaseWorkspaceRepository } from "./supabase/repository";
 import { currentAccount, requestClient, serviceClient, starterSettings } from "./supabase/session";
 
@@ -70,18 +70,18 @@ export async function openClientDesk(): Promise<ClientService> {
 
 /** Returns what went wrong, or null once the session cookie is set. */
 export async function signInToAccount(email: string, password: string): Promise<string | null> {
-  const { error } = await (await requestClient(supabase()!)).auth.signInWithPassword({ email, password });
+  const { error } = await (await requestClient(supabase()!, { writeCookies: true })).auth.signInWithPassword({ email, password });
   if (!error) return null;
-  if (error.status === 429) return "Too many attempts. Wait a few minutes and try again.";
+  if (error.status === 429 && error.code !== "unavailable") return "Too many attempts. Wait a few minutes and try again.";
   if (error.code === "email_not_confirmed") return "This email address hasn't been confirmed yet.";
-  if (error.status && error.status < 500) return "That email and password don't match an account.";
+  if (!isTemporary(error)) return "That email and password don't match an account.";
   console.error("Supabase sign-in failed:", error.message);
   return "Signing in isn't working right now. Try again in a moment.";
 }
 
 /** Ends this session only, so other devices stay signed in. */
 export async function signOutOfAccount(): Promise<void> {
-  await (await requestClient(supabase()!)).auth.signOut({ scope: "local" });
+  await (await requestClient(supabase()!, { writeCookies: true })).auth.signOut({ scope: "local" });
 }
 
 /** Samples exist only in the local store. */

@@ -30,6 +30,7 @@ Serve the app over https behind a proxy that sets `X-Forwarded-Proto`, which is 
 | Signed-in owner | Read their own rows | Edit their own workspace and proposals |
 | The app's server, secret key | None | `publish`, `open_link`, `record_view`, and the three client decisions |
 
+- The table above is about the `scopeswap` schema. The secret key also controls the rest of the project, including creating and deleting Auth users, so treat it like an admin password.
 - Row level security is forced on every table. No role can write to a table directly.
 - Owners can't publish by calling the API themselves, because the server works out the totals. It also re-checks the stored draft first.
 - Client decisions check the link, live version, status, expiry and archive state while holding the proposal's row lock.

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { priceSelection } from "@/domain/pricing";
 import { checkPublishable, type PublishIssue } from "@/domain/publish-checks";
 import { proposalContentSchema, settingsSchema, type Currency, type ProposalContent, type Settings, type Status, type Studio } from "@/domain/schema";
@@ -228,7 +229,8 @@ export class WorkspaceService {
     const settings = await this.settings();
     // A store may accept writes that never passed through this app. Clients only ever see checked
     // documents: this one is parsed here, and `expectedRevision` makes it the one that is frozen.
-    if (!proposalContentSchema.safeParse(proposal.draft).success || !settingsSchema.safeParse(settings).success || (settings.logoDataUrl && !isImage(settings.logoDataUrl))) {
+    // It must equal its parsed form, because fields the schema doesn't know would be published too.
+    if (!isDeepStrictEqual(proposalContentSchema.safeParse(proposal.draft).data, proposal.draft) || !settingsSchema.safeParse(settings).success || (settings.logoDataUrl && !isImage(settings.logoDataUrl))) {
       throw new Error("The stored draft or settings are not valid, so they cannot be published.");
     }
     const issues = checkPublishable(proposal.draft, this.today(settings)).filter((i) => i.severity === "error");

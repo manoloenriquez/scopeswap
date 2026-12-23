@@ -115,8 +115,13 @@ begin
       using (proposal_id in (select id from scopeswap.proposals))', t);
   end loop;
 end $$;
+-- The caller's user id, or null for an anonymous Supabase user, who also holds the authenticated role.
+create function scopeswap.account_id() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select case when not coalesce((auth.jwt()->>'is_anonymous')::boolean,false) then auth.uid() end
+$$;
 create policy owner_read on scopeswap.workspaces for select to authenticated
-  using (owner_id = (select auth.uid()));
+  using (owner_id = (select scopeswap.account_id()));
 create policy owner_read on scopeswap.proposals for select to authenticated
   using (workspace_id in (select id from scopeswap.workspaces));
 
@@ -133,41 +138,32 @@ language sql security definer set search_path = '' as $$
   insert into scopeswap.activity(proposal_id,type,detail) values (p_id,p_type,p_detail)
 $$;
 
-/* Workspace. Anonymous Supabase users also hold the authenticated role, so they are refused by name.
-   Everything else an owner can do needs a workspace first. */
-create function scopeswap.require_account() returns uuid
-language plpgsql stable security definer set search_path = '' as $$
-begin
-  if (select auth.uid()) is null or coalesce(((select auth.jwt())->>'is_anonymous')::boolean,false) then
-    raise exception 'a permanent account is required' using errcode = '42501';
-  end if;
-  return (select auth.uid());
-end $$;
-
 -- Creates the caller's workspace on their first visit and returns it on every later one.
 create function scopeswap.ensure_workspace(p_settings jsonb) returns scopeswap.workspaces
 language plpgsql security definer set search_path = '' as $$
 declare
-  v_owner uuid := scopeswap.require_account();
+  v_owner uuid := scopeswap.account_id();
   w scopeswap.workspaces;
 begin
+  if v_owner is null then raise exception 'a permanent account is required' using errcode = '42501'; end if;
   insert into scopeswap.workspaces(owner_id,settings) values (v_owner,p_settings) on conflict (owner_id) do nothing;
   select * into strict w from scopeswap.workspaces where owner_id = v_owner;
   return w;
 end $$;
 
 create function scopeswap.update_settings(p_settings jsonb) returns void
-language sql security definer set search_path = '' as $$
-  insert into scopeswap.workspaces(owner_id,settings) values (scopeswap.require_account(),p_settings)
-  on conflict (owner_id) do update set settings = excluded.settings, updated_at = now()
-$$;
+language plpgsql security definer set search_path = '' as $$
+begin
+  update scopeswap.workspaces set settings = p_settings, updated_at = clock_timestamp() where owner_id = scopeswap.account_id();
+  if not found then raise exception 'no workspace' using errcode = '42501'; end if;
+end $$;
 
 create function scopeswap.create_proposal(p_content jsonb, p_copied_from text default null)
 returns scopeswap.proposals language plpgsql security definer set search_path = '' as $$
 declare p scopeswap.proposals;
 begin
   insert into scopeswap.proposals(workspace_id,draft)
-    select id,p_content from scopeswap.workspaces where owner_id = (select auth.uid())
+    select id,p_content from scopeswap.workspaces where owner_id = scopeswap.account_id()
     returning * into p;
   if not found then raise exception 'no workspace' using errcode = '42501'; end if;
   perform scopeswap.log_event(p.id,case when p_copied_from is null then 'created' else 'duplicated' end,
@@ -178,7 +174,7 @@ end $$;
 create function scopeswap.write_draft(p_id uuid, p_content jsonb, p_expected_revision integer, p_unlock boolean)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  p scopeswap.proposals := scopeswap.lock_owned(p_id,(select auth.uid()));
+  p scopeswap.proposals := scopeswap.lock_owned(p_id,scopeswap.account_id());
 begin
   if p.id is null then return '{"ok":false,"reason":"not_found"}'; end if;
   if not p_unlock and p.status = 'accepted' and not p.revision_open then return '{"ok":false,"reason":"locked"}'; end if;
@@ -201,7 +197,7 @@ $$;
 
 create function scopeswap.set_archived(p_id uuid, p_archived boolean) returns boolean
 language plpgsql security definer set search_path = '' as $$
-declare p scopeswap.proposals := scopeswap.lock_owned(p_id,(select auth.uid()));
+declare p scopeswap.proposals := scopeswap.lock_owned(p_id,scopeswap.account_id());
 begin
   if p.id is null or p_archived is null then return false; end if;
   if (p.archived_at is not null) = p_archived then return true; end if;
@@ -212,7 +208,7 @@ end $$;
 
 create function scopeswap.delete_proposal(p_id uuid) returns text
 language plpgsql security definer set search_path = '' as $$
-declare p scopeswap.proposals := scopeswap.lock_owned(p_id,(select auth.uid()));
+declare p scopeswap.proposals := scopeswap.lock_owned(p_id,scopeswap.account_id());
 begin
   if p.id is null then return 'not_found'; end if;
   if exists (select from scopeswap.acceptances where proposal_id = p_id) then return 'has_acceptance'; end if;
@@ -222,7 +218,7 @@ end $$;
 
 create function scopeswap.replace_share_token(p_id uuid) returns text
 language plpgsql security definer set search_path = '' as $$
-declare p scopeswap.proposals := scopeswap.lock_owned(p_id,(select auth.uid()));
+declare p scopeswap.proposals := scopeswap.lock_owned(p_id,scopeswap.account_id());
 begin
   if p.id is null then return null; end if;
   update scopeswap.proposals set share_token = default where id = p_id returning * into p;
@@ -339,7 +335,7 @@ grant usage on schema scopeswap to authenticated, service_role;
 grant select on scopeswap.workspaces, scopeswap.proposals, scopeswap.proposal_versions,
   scopeswap.acceptances, scopeswap.configurations, scopeswap.activity to authenticated;
 -- The secret key gets these functions and no tables.
-grant execute on function scopeswap.ensure_workspace, scopeswap.update_settings, scopeswap.create_proposal,
+grant execute on function scopeswap.account_id, scopeswap.ensure_workspace, scopeswap.update_settings, scopeswap.create_proposal,
   scopeswap.save_draft, scopeswap.open_revision, scopeswap.set_archived, scopeswap.delete_proposal,
   scopeswap.replace_share_token to authenticated;
 grant execute on function scopeswap.publish, scopeswap.open_link, scopeswap.record_view,

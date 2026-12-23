@@ -19,7 +19,7 @@ select rejects('select scopeswap.open_link(''x'')','42501','anon RPC denied');
 set role authenticated;
 set request.jwt.claims = '{"sub":"cccccccc-cccc-cccc-cccc-cccccccccccc","is_anonymous":true}';
 select rejects('select ensure_workspace(''{}'')','42501','anonymous user gets no workspace');
-select rejects('select update_settings(''{}'')','42501','anonymous user cannot make one through settings');
+select rejects('select update_settings(''{}'')','42501','anonymous user cannot save settings');
 select rejects('select create_proposal(''{}'')','42501','no workspace, no proposal');
 set request.jwt.claims = '{}';
 select rejects('select ensure_workspace(''{}'')','42501','a token without a user gets no workspace');
@@ -28,6 +28,15 @@ select check_true((ensure_workspace('{"n":1}')).settings='{"n":1}' and (ensure_w
 select update_settings('{"n":3}');
 select check_true((select settings from workspaces)='{"n":3}','settings saved');
 select id as b,share_token as tok from create_proposal('{"title":"First"}') \gset
+-- A token from before the user got a permanent account still says anonymous.
+set request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","is_anonymous":true}';
+select check_true(not exists(select from workspaces) and not exists(select from proposals) and not exists(select from activity),
+  'anonymous token reads nothing, even for its own user');
+select check_true(save_draft(:'b','{}',1)->>'reason'='not_found' and delete_proposal(:'b')='not_found'
+  and not set_archived(:'b',true) and replace_share_token(:'b') is null,'anonymous token changes nothing, even for its own user');
+select rejects('select create_proposal(''{}'')','42501','anonymous token creates nothing, even for its own user');
+select rejects('select update_settings(''{}'')','42501','anonymous token keeps settings as they are');
+set request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}';
 select check_true((select type||detail from activity)='created','creation logged');
 select check_true(:'tok' ~ '^[a-zA-Z0-9_-]{32}$','192 bit URL-safe token');
 select rejects('update proposals set status=''accepted''','42501','direct status update denied');

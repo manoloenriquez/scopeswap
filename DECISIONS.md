@@ -43,7 +43,7 @@
 
 24. **SQLite stays the default.** Supabase is chosen by setting three variables. A partial set stops the app rather than quietly using the wrong store.
 25. **Accounts are created by whoever runs the installation.** There is no sign-up or password reset page, because the app sends no email.
-26. **Two credentials, split by caller.** The owner's own session does everything an owner can do. The secret key only publishes and acts for link holders, through functions, and cannot read a table.
+26. **Two credentials, split by caller.** The owner's own session does everything an owner can do. The secret key only publishes and acts for link holders, through functions, and cannot read a ScopeSwap table. It is still an administrator's key for the rest of the Supabase project.
 27. **Database functions hold the lifecycle rules**, as SQLite transactions do locally. One contract suite runs against both, so they can't drift apart unnoticed.
 28. **An outage is an error, not a sign-out.** If Supabase can't be reached, a signed-in person sees an error page and keeps their session.
 29. **Failed sign-ins are limited per server**, ten a minute. Supabase counts sign-ins and session renewals against one limit per address, and every request comes from the server's, so guesses must not use it up. Someone guessing passwords can therefore delay other people's sign-ins, but not their open sessions.

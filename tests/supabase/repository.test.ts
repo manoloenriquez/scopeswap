@@ -12,9 +12,13 @@ const quotedOn = "2027-01-10";
 
 async function studio(starter: Settings = DEMO_SETTINGS) {
   const urls: string[] = [];
-  const spy: typeof fetch = (input, init) => {
-    urls.push(input instanceof Request ? input.url : String(input));
-    return fetch(input, init);
+  const hooks: { after?: (url: string) => Promise<void> } = {};
+  const spy: typeof fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    urls.push(url);
+    const reply = await fetch(input, init);
+    await hooks.after?.(url);
+    return reply;
   };
   const account = await newAccount(stack, spy);
   const repo = new SupabaseWorkspaceRepository(account.client, asServer(stack, spy), account.id, starter);
@@ -27,7 +31,7 @@ async function studio(starter: Settings = DEMO_SETTINGS) {
     if (!result.ok) throw new Error(result.reason);
     return { id: p.id, token: p.shareToken, versionId: result.version.id, revision: result.revision, quotedOn };
   };
-  return { id: account.id, account: account.client, urls, repo, desk, client, publish };
+  return { id: account.id, account: account.client, urls, hooks, repo, desk, client, publish };
 }
 type StudioDesk = Awaited<ReturnType<typeof studio>>;
 
@@ -114,6 +118,15 @@ describe("the API without the app in front of it", () => {
     expect((await anonymous.rpc("create_proposal", { p_content: {} })).error?.code).toBe(refused);
   });
 
+  it("gives an old anonymous token nothing, even for a user who has since become permanent", async () => {
+    const s = await studio();
+    const p = await s.publish();
+    const before = asAnonymousUser(stack, s.id);
+    for (const table of ["workspaces", "proposals", "proposal_versions", "activity"]) expect((await before.from(table).select("*")).data, table).toEqual([]);
+    expect((await before.rpc("save_draft", { p_id: p.id, p_content: {}, p_expected_revision: p.revision })).data).toEqual({ ok: false, reason: "not_found" });
+    expect((await before.rpc("update_settings", { p_settings: {} })).error?.code).toBe(refused);
+  });
+
   it("doesn't let anyone register", async () => {
     const { data, error } = await asVisitor(stack).auth.signUp({ email: `stranger-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID() });
     expect(data.user).toBeNull();
@@ -133,9 +146,13 @@ describe("the API without the app in front of it", () => {
     const broken = { ...sample(), deliverables: [{ ...sample().deliverables[0], priceMinor: -5 }] };
     await s.account.rpc("save_draft", { p_id: p.id, p_content: broken, p_expected_revision: 1 });
     await expect(s.desk.publish(p.id, 2)).rejects.toThrow(/not valid/);
-    await s.repo.saveDraft(p.id, sample(), 2);
-    await s.account.rpc("update_settings", { p_settings: { ...DEMO_SETTINGS, logoDataUrl: "data:image/svg+xml;base64,PHN2Zz4=" } });
+    // Valid, but carrying a field the public page would pass along without knowing it.
+    const extra = { ...sample(), deliverables: [{ ...sample().deliverables[0], internalNotes: "Costs half this" }] };
+    await s.account.rpc("save_draft", { p_id: p.id, p_content: extra, p_expected_revision: 2 });
     await expect(s.desk.publish(p.id, 3)).rejects.toThrow(/not valid/);
+    await s.repo.saveDraft(p.id, sample(), 3);
+    await s.account.rpc("update_settings", { p_settings: { ...DEMO_SETTINGS, logoDataUrl: "data:image/svg+xml;base64,PHN2Zz4=" } });
+    await expect(s.desk.publish(p.id, 4)).rejects.toThrow(/not valid/);
     expect((await s.repo.getProposal(p.id))!.status).toBe("draft");
   });
 });
@@ -190,6 +207,18 @@ describe("the connection", () => {
     const { rows } = await s.desk.dashboard();
     expect(new Set(rows.map((r) => r.id)).size).toBe(105);
     expect(rows.every((r) => r.versionNumber === 1)).toBe(true);
+    expect(rows.map((r) => r.updatedAt)).toEqual(rows.map((r) => r.updatedAt).sort().reverse());
+
+    // Change the last proposal of the list between its two pages. It must appear once, and nothing else twice.
+    let pages = 0;
+    s.hooks.after = async (url) => {
+      if (!url.includes("/proposals?") || ++pages !== 1) return;
+      for (const row of rows.slice(-10)) await s.repo.saveDraft(row.id, sample({ title: "Moved" }), 2);
+    };
+    const during = await s.repo.listProposals();
+    expect(pages).toBe(2);
+    expect(during).toHaveLength(105);
+    expect(new Set(during.map((p) => p.id)).size).toBe(105);
   }, 30_000);
 
   it("never puts a share token in a URL, where it would be logged", async () => {

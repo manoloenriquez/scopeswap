@@ -37,9 +37,9 @@ export async function newAccount(stack: SupabaseConfig, fetch?: typeof globalThi
 }
 
 /** A signed token for an anonymous Supabase user, as a project with anonymous sign-ins would issue. */
-export function asAnonymousUser(stack: ReturnType<typeof localStack>) {
+export function asAnonymousUser(stack: ReturnType<typeof localStack>, id: string = randomUUID()) {
   const part = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
   const exp = Math.floor(Date.now() / 1000) + 600;
-  const body = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: randomUUID(), role: "authenticated", aud: "authenticated", is_anonymous: true, exp })}`;
+  const body = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: id, role: "authenticated", aud: "authenticated", is_anonymous: true, exp })}`;
   return connect(stack.url, stack.publishableKey, undefined, `${body}.${createHmac("sha256", stack.jwtSecret).update(body).digest("base64url")}`);
 }

@@ -1,10 +1,10 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
-import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import type { Settings } from "@/domain/schema";
-import { SCHEMA, sessionCookie, type SupabaseConfig } from "./config";
+import { isTemporary, SCHEMA, sessionCookie, sessionFetch, type SupabaseConfig } from "./config";
 
 export interface Account {
   id: string;
@@ -13,20 +13,20 @@ export interface Account {
   client: SupabaseClient;
 }
 
-/** One client per request. It carries that request's cookies, so it must never be shared. */
-export async function requestClient(config: SupabaseConfig): Promise<SupabaseClient> {
+/**
+ * One client per request. It carries that request's cookies, so it must never be shared. Only
+ * signing in and out may change them: renewing a session is the job of src/proxy.ts.
+ */
+export async function requestClient(config: SupabaseConfig, { writeCookies }: { writeCookies: boolean }): Promise<SupabaseClient> {
   const jar = await cookies();
   return createServerClient(config.url, config.publishableKey, {
     db: { schema: SCHEMA },
+    global: { fetch: sessionFetch },
     cookieOptions: sessionCookie(await headers()),
     cookies: {
       getAll: () => jar.getAll(),
       setAll(list) {
-        try {
-          for (const { name, value, options } of list) jar.set(name, value, options);
-        } catch {
-          // Pages can't write cookies. src/proxy.ts has already refreshed the session for them.
-        }
+        if (writeCookies) for (const { name, value, options } of list) jar.set(name, value, options);
       },
     },
   }) as unknown as SupabaseClient;
@@ -37,9 +37,9 @@ export async function requestClient(config: SupabaseConfig): Promise<SupabaseCli
  * nothing. An outage throws: treating it as signed out would send a signed-in person away.
  */
 export const currentAccount = cache(async (config: SupabaseConfig): Promise<Account | null> => {
-  const client = await requestClient(config);
+  const client = await requestClient(config, { writeCookies: false });
   const { data, error } = await client.auth.getClaims();
-  if (error && (isAuthRetryableFetchError(error) || (error.status ?? 0) >= 500)) throw new Error("The sign-in service could not be reached.", { cause: error });
+  if (isTemporary(error)) throw new Error("The sign-in service could not be reached.", { cause: error });
   const claims = data?.claims;
   if (!claims?.sub || claims.is_anonymous) return null;
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "", client };

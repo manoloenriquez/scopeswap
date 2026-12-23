@@ -49,7 +49,8 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   }
 
   async listProposals() {
-    return (await readAll<ProposalRow>((from, to) => this.owner.from("proposals").select("*", { count: "exact" }).order("updated_at", { ascending: false }).order("id").range(from, to))).map(toProposal);
+    const rows = await readAll<ProposalRow>("id", () => this.owner.from("proposals").select("*", { count: "exact" }));
+    return newestFirst(rows, (r) => r.updated_at).map(toProposal);
   }
   async getProposal(id: string) {
     if (!isUuid(id)) return null;
@@ -99,9 +100,8 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
 
   async listVersions(proposalId: string) {
     if (!isUuid(proposalId)) return [];
-    return (
-      await readAll<VersionRow>((from, to) => this.owner.from("proposal_versions").select("*", { count: "exact" }).eq("proposal_id", proposalId).order("number", { ascending: false }).range(from, to))
-    ).map(toVersion);
+    const rows = await readAll<VersionRow>("number", () => this.owner.from("proposal_versions").select("*", { count: "exact" }).eq("proposal_id", proposalId));
+    return rows.reverse().map(toVersion);
   }
   async getVersion(id: string) {
     if (!isUuid(id)) return null;
@@ -117,18 +117,16 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
 
   async listAcceptances(proposalId?: string) {
     if (proposalId !== undefined && !isUuid(proposalId)) return [];
-    return (
-      await readAll<AcceptanceRow>((from, to) => {
-        const query = this.owner.from("acceptances").select("*", { count: "exact" });
-        return (proposalId ? query.eq("proposal_id", proposalId) : query).order("accepted_at", { ascending: false }).order("id").range(from, to);
-      })
-    ).map(toAcceptance);
+    const rows = await readAll<AcceptanceRow>("id", () => {
+      const query = this.owner.from("acceptances").select("*", { count: "exact" });
+      return proposalId ? query.eq("proposal_id", proposalId) : query;
+    });
+    return newestFirst(rows, (r) => r.accepted_at).map(toAcceptance);
   }
   async listConfigurations(proposalId: string): Promise<ConfigurationRecord[]> {
     if (!isUuid(proposalId)) return [];
-    return (
-      await readAll<ConfigurationRow>((from, to) => this.owner.from("configurations").select("*", { count: "exact" }).eq("proposal_id", proposalId).order("seq", { ascending: false }).range(from, to))
-    ).map((r) => ({
+    const rows = await readAll<ConfigurationRow>("seq", () => this.owner.from("configurations").select("*", { count: "exact" }).eq("proposal_id", proposalId));
+    return rows.reverse().map((r) => ({
       id: r.id,
       proposalId: r.proposal_id,
       versionId: r.version_id,
@@ -201,19 +199,32 @@ async function unwrap<T>(what: string, reply: Reply): Promise<T> {
 const read = <T,>(reply: Reply) => unwrap<T[]>("read", reply);
 const call = <T = void>(client: SupabaseClient, name: string, args: Record<string, unknown>) => unwrap<T>(`run ${name}`, client.rpc(name, args));
 
+interface Listing extends Reply {
+  gt(column: string, value: unknown): Listing;
+  order(column: string): Listing;
+}
 /**
  * The API silently cuts long lists off at the project's row limit, 1000 by default. The count says
- * how many there really are, so keep asking until they have all arrived.
+ * how many there really are, so keep asking until they have all arrived. Pages follow a unique key
+ * that never changes, so a row that is edited meanwhile is neither repeated nor skipped.
  */
-async function readAll<T>(page: (from: number, to: number) => Reply): Promise<T[]> {
+async function readAll<T>(key: keyof T & string, list: () => PromiseLike<unknown>): Promise<T[]> {
   const rows: T[] = [];
   for (;;) {
-    const reply = await page(rows.length, rows.length + 999);
+    const last = rows.at(-1);
+    const query = (list() as unknown as Listing).order(key);
+    const reply = await (last ? query.gt(key, last[key]) : query);
     const next = await read<T>(Promise.resolve(reply));
     rows.push(...next);
-    if (next.length === 0 || rows.length >= (reply.count ?? 0)) return rows;
+    if (next.length === 0 || next.length >= (reply.count ?? 0)) return rows;
   }
 }
+
+/** Compares every digit Postgres sent. A Date would drop the microseconds. */
+const newestFirst = <T,>(rows: T[], at: (row: T) => string): T[] => {
+  const key = (row: T) => at(row).slice(0, 19) + (/\.(\d+)/.exec(at(row))?.[1] ?? "").padEnd(6, "0");
+  return rows.map((row) => [key(row), row] as const).sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0)).map(([, row]) => row);
+};
 
 const isUuid = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const isRevision = (n: number) => Number.isInteger(n) && n > 0 && n < 2 ** 31;
@@ -266,6 +277,7 @@ interface AcceptanceRow {
   accepted_at: string;
 }
 interface ConfigurationRow extends Omit<AcceptanceRow, "accepted_at"> {
+  seq: number;
   message: string;
   created_at: string;
 }
