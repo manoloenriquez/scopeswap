@@ -1,14 +1,13 @@
-import type { AcceptanceSnapshot, ProposalContentLike } from "./records";
 import type {
   AcceptanceRecord,
+  AcceptanceSnapshot,
   ActivityRecord,
-  ActivityType,
   ConfigurationRecord,
   ProposalRecord,
   VersionRecord,
   WorkspaceRecord,
 } from "./records";
-import type { Settings, Studio } from "@/domain/schema";
+import type { ProposalContent, Settings, Studio } from "@/domain/schema";
 
 /**
  * The persistence boundary. Each method is one atomic unit, so an adapter can back it
@@ -22,15 +21,15 @@ export interface Repository {
   listProposals(): Promise<ProposalRecord[]>;
   getProposal(id: string): Promise<ProposalRecord | null>;
   getProposalByToken(token: string): Promise<ProposalRecord | null>;
-  createProposal(input: { content: ProposalContentLike; isDemo?: boolean; activity: string }): Promise<ProposalRecord>;
+  createProposal(input: { content: ProposalContent; isDemo?: boolean; copiedFrom?: string }): Promise<ProposalRecord>;
   /** Writes only when `expectedRevision` is still current and the draft is editable. */
-  saveDraft(id: string, content: ProposalContentLike, expectedRevision: number): Promise<SaveResult>;
+  saveDraft(id: string, content: ProposalContent, expectedRevision: number): Promise<SaveResult>;
   setArchived(id: string, archived: boolean): Promise<boolean>;
   /** Refuses when any version was accepted. */
   deleteProposal(id: string): Promise<"deleted" | "has_acceptance" | "not_found">;
   replaceShareToken(id: string): Promise<string | null>;
-  /** Opens an editable draft on a locked proposal, optionally from different content. */
-  openRevision(id: string, content: ProposalContentLike): Promise<ProposalRecord | null>;
+  /** Replaces the draft with `content` and unlocks an accepted proposal for editing. */
+  openRevision(id: string, content: ProposalContent, expectedRevision: number): Promise<SaveResult>;
 
   /** Freezes the draft at `expectedRevision` as version n+1 and makes it current. */
   publish(id: string, expectedRevision: number, frozen: PublishInput): Promise<PublishResult>;
@@ -48,7 +47,6 @@ export interface Repository {
   listAcceptances(proposalId?: string): Promise<AcceptanceRecord[]>;
   listConfigurations(proposalId: string): Promise<ConfigurationRecord[]>;
   listActivity(options: { proposalId?: string; limit: number }): Promise<ActivityRecord[]>;
-  logActivity(input: { proposalId: string; type: ActivityType; detail: string }): Promise<void>;
 }
 
 export type SaveResult =

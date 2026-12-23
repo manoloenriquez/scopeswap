@@ -37,12 +37,12 @@ Triggers reject updates and direct deletes on versions and acceptances.
 - **Selection**: always valid. Selecting adds the dependency closure and swaps out conflicting choices; deselecting removes dependents. Every knock-on change carries a reason.
 - **Choice groups**: at most one, or exactly one.
 - **Timeline**: one serial capacity pool, Monday to Friday, contingency buffer, no holidays.
-- **Payments**: milestone shares total 100%; the final milestone absorbs rounding.
+- **Payments**: milestone shares total 100%; rounding is cumulative, so no payment is negative and the sum is exact.
 - **Optimizer**: exact branch and bound with a node cap. Essential is the cheapest valid scope; Recommended takes high and medium impact work and holds back 10% of the budget; Maximum takes all scope up to the budget.
 
 ## Lifecycle
 
-`draft → published → viewed → accepted | declined`, with `expired` derived from the version's expiry date in the workspace timezone. Archive is a separate flag. Publishing creates version n+1 and makes earlier versions stale. Accepted proposals are locked until a new revision is opened; the earlier acceptance is kept.
+`draft → published → viewed → accepted | declined`, with `expired` derived from the version's expiry date in the timezone frozen with that version. Archive is a separate flag. Publishing creates version n+1 and makes earlier versions stale. Accepted proposals are locked until a new revision is opened; the earlier acceptance is kept.
 
 Acceptance is one atomic operation that rechecks current version, status, expiry and archive state, then writes the snapshot, the status and the log entry.
 

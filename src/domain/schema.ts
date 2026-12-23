@@ -134,8 +134,8 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-/** Studio identity frozen into each published version. */
-export type Studio = Pick<Settings, "businessName" | "ownerName" | "ownerRole" | "email" | "location" | "accentColor" | "logoDataUrl">;
+/** Studio identity frozen into each published version. Its timezone decides when that version expires. */
+export type Studio = Pick<Settings, "businessName" | "ownerName" | "ownerRole" | "email" | "location" | "accentColor" | "logoDataUrl" | "timezone">;
 
 export const STATUSES = ["draft", "published", "viewed", "accepted", "declined", "expired"] as const;
 export type Status = (typeof STATUSES)[number];

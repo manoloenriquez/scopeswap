@@ -1,7 +1,5 @@
 import type { Currency, ProposalContent, Settings, StoredStatus, Studio } from "@/domain/schema";
 
-export type ProposalContentLike = ProposalContent;
-
 export interface WorkspaceRecord {
   id: string;
   settings: Settings;
