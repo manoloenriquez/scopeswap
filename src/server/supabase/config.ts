@@ -35,18 +35,27 @@ export const sessionCookie = (headers: { get(name: string): string | null }): Co
 /**
  * Left alone, the auth library retries a failed renewal for 25 seconds while the page waits. This
  * gives up after one attempt of at most eight seconds. It answers 429 because that is the one
- * temporary failure the library doesn't retry. Requests for data pass through untouched.
+ * temporary failure the library doesn't retry. A reply that isn't JSON comes from something in
+ * between, such as a gateway, and says nothing either. Requests for data pass through untouched.
  */
 export const sessionFetch: typeof fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (!new URL(url).pathname.startsWith("/auth/")) return fetch(input, init);
-  const reply = await fetch(input, { ...init, signal: AbortSignal.timeout(8000) }).catch(() => null);
-  if (reply && reply.status < 500) return reply;
+  try {
+    const reply = await fetch(input, { ...init, signal: AbortSignal.timeout(8000) });
+    if (reply.status === 204) return reply;
+    // Read here, so the time limit covers the body as well.
+    const body = await reply.text();
+    JSON.parse(body);
+    if (reply.status < 500) return new Response(body, { status: reply.status, headers: reply.headers });
+  } catch {
+    // Unreachable, too slow, or not JSON.
+  }
   return Response.json({ error_code: "unavailable", msg: "The sign-in service could not be reached." }, { status: 429 });
 };
 
 /**
  * Supabase is down, unreachable or limiting us, which says nothing about who is signed in. The
- * library drops the session on some of these, so callers must ignore its cookie changes.
+ * library drops the session on some of these, so callers must not let it delete the cookies.
  */
 export const isTemporary = (error: AuthError | null) => error !== null && (isAuthRetryableFetchError(error) || error.status === 429 || (error.status ?? 0) >= 500);

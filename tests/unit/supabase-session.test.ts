@@ -51,6 +51,10 @@ describe("a session that needs renewing", () => {
     ["is rate limited", reply(429, { error_code: "over_request_rate_limit", msg: "slow down" })],
     ["is answered with a server error", reply(500, { msg: "broken" })],
     ["meets a gateway page", async () => new Response("<html>", { status: 502 })],
+    ["is rate limited by a gateway", async () => new Response("<html>", { status: 429 })],
+    ["is refused with an empty reply", async () => new Response("", { status: 403 })],
+    ["gets a web page instead of a session", async () => new Response("<html>", { status: 200 })],
+    ["breaks off half way", async () => new Response(new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('{"acc')), c.error(new Error("reset"))) }))],
     ["finds nothing at the address", async () => Promise.reject(new TypeError("fetch failed"))],
   ];
   it.each(failures)("survives when the renewal %s, without a long wait", async (_, answer) => {
@@ -77,6 +81,13 @@ describe("a session that needs renewing", () => {
     expect(set).toEqual([{ name: NAME, kept: true }]);
     expect(forwarded).not.toBe(before);
     expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("is kept when it was renewed but could not be checked", async () => {
+    auth(async (url) =>
+      url.includes("/token") ? Response.json({ access_token: token(VALID()), refresh_token: "new", expires_in: 3600, token_type: "bearer", user: { id: "user-1" } }) : new Response("", { status: 503 }),
+    );
+    expect((await visit(cookie(EXPIRED()))).set).toEqual([{ name: NAME, kept: true }]);
   });
 
   it("ends when Supabase says it was revoked", async () => {

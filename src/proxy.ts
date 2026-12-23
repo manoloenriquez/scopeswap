@@ -16,9 +16,11 @@ export async function proxy(request: NextRequest) {
     cookies: { getAll: () => request.cookies.getAll(), setAll: (...args) => void (changes = args) },
   });
   const { error } = await supabase.auth.getClaims();
-  if (!changes || isTemporary(error)) return NextResponse.next({ request });
-
+  if (!changes) return NextResponse.next({ request });
   const [list, headers] = changes as Parameters<SetAllCookies>;
+  // On a temporary error only a renewed session counts, which can happen when the check after it fails.
+  if (isTemporary(error) && !list.some((c) => c.value)) return NextResponse.next({ request });
+
   for (const { name, value } of list) request.cookies.set(name, value);
   const response = NextResponse.next({ request });
   for (const { name, value, options } of list) response.cookies.set(name, value, options);
