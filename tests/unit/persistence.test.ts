@@ -40,11 +40,11 @@ async function published(over: Partial<ProposalContent> = {}) {
   if (!result.ok) throw new Error(JSON.stringify(result));
   return { id: p.id, token: p.shareToken, versionId: result.version.id, revision: "revision" in result ? result.revision : 0 };
 }
-const raw = <T,>(use: (db: DatabaseSync) => T) => {
+const raw = <T,>(work: (db: DatabaseSync) => T) => {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON");
   try {
-    return use(db);
+    return work(db);
   } finally {
     db.close();
   }

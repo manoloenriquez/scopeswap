@@ -52,7 +52,7 @@ export interface ProposalDetail {
   today: string;
 }
 
-const studioOf = (s: Settings): Studio => ({
+export const studioOf = (s: Settings): Studio => ({
   businessName: s.businessName,
   ownerName: s.ownerName,
   ownerRole: s.ownerRole,

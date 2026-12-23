@@ -281,6 +281,7 @@ export class SqliteRepository implements Repository {
         "INSERT INTO configurations (id, proposal_id, version_id, client_name, message, snapshot, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         id, gate.id, input.versionId, input.clientName, input.message, JSON.stringify(input.snapshot), at,
       );
+      this.run("UPDATE proposals SET updated_at = ? WHERE id = ?", at, gate.id);
       this.log(gate.id, "configuration_sent", `${input.clientName} sent a configuration`);
       return { ok: true, id, at };
     });

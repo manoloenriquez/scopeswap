@@ -161,7 +161,7 @@ export const textileStore = build({
     milestone("habi-m3", "Opening day", 20, 100, "Store open to customers."),
   ],
   discounts: [{ id: "habi-d1", label: "Social enterprise rate", type: "fixed", amountMinor: 15_000_00 }],
-  internalNotes: "Great portfolio piece. Tala wants to open before the fair in October.",
+  internalNotes: "Great portfolio piece. Tala wants to open before the next trade fair.",
 });
 
 const guest = deliverable("guest");

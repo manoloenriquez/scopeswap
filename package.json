@@ -7,9 +7,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 4300",
+    "dev": "next dev -H 127.0.0.1 -p 4400",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 4300",
+    "start": "next start -H 127.0.0.1 -p 4400",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",

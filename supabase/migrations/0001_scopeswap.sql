@@ -307,6 +307,8 @@ begin
     update scopeswap.proposals set status = p_kind,
       revision_open = case when p_kind = 'accepted' then false else revision_open end,
       updated_at = now() where id = p.id;
+  else
+    update scopeswap.proposals set updated_at = now() where id = p.id;
   end if;
   -- COALESCE short-circuits, so always append before choosing the result ID.
   event_id := scopeswap.append_event(p,p_kind,concat_ws(' · ',p_client_name,nullif(p_detail,'')));

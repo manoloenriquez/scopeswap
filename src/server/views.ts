@@ -1,6 +1,6 @@
 import { quote, type Quote } from "@/domain/quote";
 import type { ProposalContent, Status, Studio } from "@/domain/schema";
-import { modelOf } from "@/domain/selection";
+import { canonical, modelOf, suggestedSelection, validateSelection } from "@/domain/selection";
 import type { AcceptanceRecord, AcceptanceSnapshot, ProposalRecord, VersionRecord } from "./records";
 
 /** Adds `expired`, which depends on the date and so is never stored. */
@@ -11,7 +11,7 @@ export function effectiveStatus(proposal: Pick<ProposalRecord, "status">, versio
 }
 
 /** Turns a validated selection into the permanent record of what it contained. */
-export function buildSnapshot(content: ProposalContent, ids: string[], today: string): AcceptanceSnapshot {
+export function buildSnapshot(content: Omit<ProposalContent, "internalNotes" | "client">, ids: string[], today: string): AcceptanceSnapshot {
   const q: Quote = quote(content, ids, today);
   const { byId } = modelOf(content);
   const categories = new Map(content.categories.map((c) => [c.id, c.name]));
@@ -96,4 +96,11 @@ export function toPublicProposal(
       snapshot: acceptance.snapshot,
     },
   };
+}
+
+/** A printable snapshot of the requested items, or of the suggested scope if they are not a valid set. */
+export function snapshotFor(proposal: PublicProposal, ids: string[]): AcceptanceSnapshot {
+  const { content, today } = proposal;
+  const valid = ids.length > 0 && validateSelection(content, ids).length === 0;
+  return buildSnapshot(content, valid ? canonical(content, ids) : suggestedSelection(content).ids, today);
 }
